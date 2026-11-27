@@ -19,21 +19,16 @@ that system's own means. The WFM Client passes the values to the container runti
 mechanism. Values never appear in the desired state, in the deployment status or in the WFM's user
 interface.
 
-The pattern follows the proposal *Registry access through MIAF*, which delivers registry
-credentials the same way and leaves workload secrets to #145.[^ra]
-
-MIAF and the WFM Identity Profile are not changed. The application description and the
-desired-state documents receive additive changes only.
+The pattern follows the proposal *Registry access through MIAF*. MIAF and the WFM Identity Profile are not changed. The application description and the desired-state documents receive additive changes only.
 
 ## Reason for proposal
 
-The specification lets a vendor declare parameters and lets an operator set their values. It
+The specification lets vendor declare parameters and lets an operator set their values. It
 defines no way to declare a parameter as sensitive, nor how such a value is protected between
 configuration and use.
 
 - **Plaintext in the desired state.** A sensitive value set today travels in the desired state as
-  plaintext. Desired state is persisted and passed on, which is why *Registry access through MIAF*
-  rejected placing credentials in the ApplicationDeployment.[^ra]
+  plaintext. Desired state is persisted and passed on.
 - **No interoperability.** Without a common mechanism, each WFM and device vendor invents its own
   handling, or values are configured by hand on each device. The same deployment then succeeds on
   one conformant device and fails on another.
@@ -41,9 +36,8 @@ configuration and use.
   WFM and is invisible to the operator.
 - **No direct vault access for devices.** Giving every device direct access to a vault would need a
   device credential at the vault, network reach from every device, and vault-side trust in Margo
-  identities. *Registry access through MIAF* rejected the equivalent for registries, because it
-  needs a new identity profile and reaches systems inside the Trust Domain only.[^ra]
-- **Alignment with the identity framework.** `identity-framework.md` already gives the direction:
+  identities. 
+- **Alignment with the identity framework.** MIAF `identity-framework.md` already gives the direction:
   for systems with their own authentication convention, the X.509-SVID serves as the root
   credential rather than as the wire-level mechanism. This proposal keeps the SVID on the Margo
   interface and leaves vault authentication to the WFM.
@@ -51,8 +45,7 @@ configuration and use.
 ## Requirements alignment acknowledgement
 
 **Related Feature(s):**
-[Issue #145 - margo/specification](https://github.com/margo/specification/issues/145), a sub-issue
-of [Issue #129](https://github.com/margo/specification/issues/129).
+[Issue #145 - margo/specification](https://github.com/margo/specification/issues/145)
 
 | Acceptance criterion | Covered by |
 | --- | --- |
@@ -115,16 +108,19 @@ A parameter definition gains an optional boolean attribute `sensitive`, which de
 
 ```yaml
 parameters:
-  dbHost:
-    value: db.local
-    targets:
-      - pointer: db.host
-        components: ["app-backend"]
   dbPassword:
     sensitive: true
+
+    valueFrom:
+      secretRef: app-backend/db-password
+
     targets:
-      - pointer: db.existingSecret.password
+      - pointer: db.existingSecret.password   # Example for helm capabale device
+
+      - pointer: DB_PASSWORD                  # Example for compose capable device 
         components: ["app-backend"]
+```
+
 configuration:
   sections:
     - name: Database
