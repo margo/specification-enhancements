@@ -58,7 +58,6 @@ The SUP has been approved and the SUP group is working on updating the specifica
 |@silvanoc | Data model single source of truth with LinkML | P3 | [SUP](https://github.com/margo/specification-enhancements/blob/main/proposals/data-model_linkml.md)
 |@javatask | Canonical OCI component publishing pattern | P3 | [SUP](https://github.com/margo/specification-enhancements/blob/main/proposals/the-helm-way/WG-PROPOSAL-00_the-helm-way.md) |
 |@arne-broering | Device specific parameter values | P3 | [SUP](https://github.com/margo/specification-enhancements/blob/main/proposals/device-specific-parameter-values.md) |
-|@matlec | MIAF credential provisioning and aquisition | P3 | [SUP](https://github.com/margo/specification-enhancements/blob/main/proposals/miaf-credential-provisioning-and-acquisition.md) |
 |@phil-abb | Replace device capabilities with schema-agnostic device profile and characteristics | P3 | [SUP](https://github.com/margo/specification-enhancements/blob/main/proposals/schema-agnostic-matching.md) |
 |@phil-abb | Separate Margo Core from deployment specifications | P3 | [SUP](https://github.com/margo/specification-enhancements/blob/main/proposals/deployment-specification-separation.md) |
 |@matlec | MIAF Enrollment, Renewal, and Revocation | P3 | [SUP](https://github.com/margo/specification-enhancements/blob/main/proposals/miaf-enrollment-renewal-and-revocation.md) |
