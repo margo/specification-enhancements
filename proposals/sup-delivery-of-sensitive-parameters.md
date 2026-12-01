@@ -19,7 +19,7 @@ that system's own means. The WFM Client passes the values to the container runti
 mechanism. Values never appear in the desired state, in the deployment status or in the WFM's user
 interface.
 
-The pattern follows the proposal *Registry access through MIAF*. MIAF and the WFM Identity Profile are not changed. The application description and the desired-state documents receive additive changes only.
+
 
 ## Reason for proposal
 
@@ -58,10 +58,7 @@ configuration and use.
 Proposed to be out of scope, to be agreed with the TWG:
 
 - **How the WFM integrates with a secrets vault.** It is not an interface between Margo components,
-  and vault products have no common interface. *Registry access through MIAF* treats tenant
-  credential management the same way.[^ra] Section 7 describes the responsibilities (informative).
-- **Registry and pull credentials.** These are covered by *Registry access through MIAF* and are
-  not carried on this route.[^ra]
+  and vault products have no common interface.
 - **Licensing and entitlement**, including how a vendor-supplied value such as a license key
   reaches the operator. This stays between the parties.
 - **Value-level (end-to-end) encryption** of the response body beyond mTLS. It could follow as an
@@ -84,9 +81,7 @@ This proposal applies to:
 It asks nothing of a secrets vault. No new principal, no new identity profile and no federation are
 introduced, and the X.509-SVID is never presented to a vault.
 
-A sensitive value is consumed by the workload. It is not used to pull artifacts. Registry
-credentials are delivered by the Registry Credentials endpoint of *Registry access through MIAF*
-and MUST NOT be delivered by this one.
+
 
 ### 2. Terms
 
@@ -119,7 +114,6 @@ parameters:
 
       - pointer: DB_PASSWORD                  # Example for compose capable device 
         components: ["app-backend"]
-```
 
 configuration:
   sections:
@@ -130,13 +124,12 @@ configuration:
           description: Password of the plant database
 ```
 
-> Illustrative. Field names other than `sensitive` must follow the current application description
-> schema.
+> Illustrative. Field names other than `sensitive` must follow the current application description schema.
 
 Rules:
 
 - A sensitive parameter MUST NOT carry a default value.
-- A WFM MUST treat a sensitive parameter as sensitive for every deployment of the application. The
+- A WFM MUST treat a sensitive parameter as sensitive for every deployment of the application. The 
   operator cannot remove the marking.
 - The vendor SHOULD build the component so that it reads the value through the runtime's secret
   mechanism (section 8), for example a Kubernetes Secret referenced by the chart or a Compose secret
@@ -176,8 +169,6 @@ Additional rules:
 
 ### 5. Endpoint: Deployment Secrets
 
-The subsections are modelled on the Registry Credentials endpoint of *Registry access through
-MIAF*.[^ra]
 
 #### Route and HTTP Methods
 
@@ -400,6 +391,17 @@ protection of its own store. A compromised WFM can reach what that credential al
 
 ### 8. Use with common runtimes (informative)
 
+The application shouldn't care whether the secret comes from:
+
+  - Kubernetes Secret
+  - HashiCorp Vault
+  - OpenBao
+  - Azure Key Vault
+  - AWS Secrets Manager
+  - Local device keystore
+
+The runtime on the device handles that mapping.
+
 Read from public product documentation. None of it was run for this proposal.
 
 | Runtime | How the value reaches the workload | Note |
@@ -472,20 +474,9 @@ deployment.
 - A device with a wrong clock may drop a value with `expiresAt` too early, or use one that the
   source no longer accepts.
 
-### 11. Relation to "Registry access through MIAF"
 
-| Aspect | Registry Credentials | Deployment Secrets (this proposal) |
-| --- | --- | --- |
-| Consumer | The WFM Client and the container runtime, for pulling | The workload |
-| Route | `GET /api/v1/registry-credentials` | `GET /api/v1/deployments/{deploymentId}/secrets` |
-| Scope of an answer | All registries the caller's deployments need | One deployment |
-| Expiry | Required | Optional |
-| Authentication | mTLS with X.509-SVIDs | Same |
-| Backend integration | By the registry's own means, informative | By the secret source's own means, informative |
 
-The two routes are independent. A WFM may implement either or both.
-
-### 12. Open points for the TWG
+### 11. Open points for the TWG
 
 1. The final attribute names in the application description and the ApplicationDeployment, and
    the placement of `secretsVersion`.
