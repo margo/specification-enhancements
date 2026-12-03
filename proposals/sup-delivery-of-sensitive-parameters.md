@@ -14,16 +14,17 @@ the WFM Client installs or updates the deployment, it requests the values from i
 the Management Interface connection it already has. The WFM authenticates the caller with MIAF as
 on every call, and answers only for deployments assigned to the caller.
 
-The WFM obtains the values from wherever the operator keeps them, typically a secrets vault, by
-that system's own means. The WFM Client passes the values to the container runtime's secret
-mechanism. Values never appear in the desired state, in the deployment status or in the WFM's user
-interface.
+The WFM acts as the operator for sensitive parameter values. It obtains the values from the
+configured secret source, typically a secrets vault, by that system's own means. The WFM Client
+passes the values to the container runtime's secret mechanism. Values never appear in the desired
+state, in the deployment status or in the WFM's user interface. The WFM acts as a passthrough and
+it does not store secrets obtained from an external source.
 
 
 
 ## Reason for proposal
 
-The specification lets vendor declare parameters and lets an operator set their values. It
+The current specification lets vendors declare parameters and lets the WFM set their values. It
 defines no way to declare a parameter as sensitive, nor how such a value is protected between
 configuration and use.
 
@@ -33,14 +34,15 @@ configuration and use.
   handling, or values are configured by hand on each device. The same deployment then succeeds on
   one conformant device and fails on another.
 - **No central control.** A value typed in on a device has no expiry, cannot be revoked from the
-  WFM and is invisible to the operator.
+  WFM and is invisible to the WFM in its operator role.
 - **No direct vault access for devices.** Giving every device direct access to a vault would need a
   device credential at the vault, network reach from every device, and vault-side trust in Margo
   identities. 
 - **Alignment with the identity framework.** MIAF `identity-framework.md` already gives the direction:
   for systems with their own authentication convention, the X.509-SVID serves as the root
   credential rather than as the wire-level mechanism. This proposal keeps the SVID on the Margo
-  interface and leaves vault authentication to the WFM.
+  interface and leaves vault authentication to the WFM. The WFM operator configures and integrates
+  the WFM with the vault.
 
 ## Requirements alignment acknowledgement
 
@@ -60,13 +62,13 @@ Proposed to be out of scope, to be agreed with the TWG:
 - **How the WFM integrates with a secrets vault.** It is not an interface between Margo components,
   and vault products have no common interface.
 - **Licensing and entitlement**, including how a vendor-supplied value such as a license key
-  reaches the operator. This stays between the parties.
+  reaches the WFM in its operator role. This stays between the parties.
 - **Value-level (end-to-end) encryption** of the response body beyond mTLS. It could follow as an
   extension (section 10.4).
 - **Secrets generated on the device**, such as internal passwords between components of one
   application.
 - **How a gateway WFM Client passes values to devices behind it.**
-- **Federation between Trust Domains and JWT-SVID.**
+- **Federation between Trust Domains.**
 
 ## Technical proposal
 
@@ -90,38 +92,31 @@ introduced, and the X.509-SVID is never presented to a vault.
 - **secret value**: the value of a sensitive parameter for one deployment.
 - **secret source**: the system the WFM obtains a secret value from, for example a secrets vault or
   a store in the WFM itself.
-- **secrets version**: an opaque, non-sensitive string that changes whenever a secret value of a
-  deployment changes.
-- **operator**: the party that runs the WFM and decides its policy.
+- **operator**: the WFM acting in its role of configuring, resolving and delivering sensitive
+  parameter values.
+
 
 The principal is the WFM Client. Where this text says device, it means the Edge Compute Device that
 hosts the WFM Client.
 
 ### 3. Application description: marking a sensitive parameter
 
-A parameter definition gains an optional boolean attribute `sensitive`, which defaults to `false`.
+A parameter definition gains an optional boolean attribute `sensitive`, which defaults to `false`. And it gains a `valueFrom` attribute. The `valueFrom` attribute is used to specify the source of the sensitive parameter value.
 
 ```yaml
 parameters:
   dbPassword:
-    sensitive: true
+    sensitive: true                           # there should be no default value if parameter is marked as sensitive
 
     valueFrom:
       secretRef: app-backend/db-password
 
     targets:
       - pointer: db.existingSecret.password   # Example for helm capabale device
-
+          OR
       - pointer: DB_PASSWORD                  # Example for compose capable device 
         components: ["app-backend"]
 
-configuration:
-  sections:
-    - name: Database
-      settings:
-        - parameter: dbPassword
-          name: Database password
-          description: Password of the plant database
 ```
 
 > Illustrative. Field names other than `sensitive` must follow the current application description schema.
@@ -129,8 +124,8 @@ configuration:
 Rules:
 
 - A sensitive parameter MUST NOT carry a default value.
-- A WFM MUST treat a sensitive parameter as sensitive for every deployment of the application. The 
-  operator cannot remove the marking.
+- A WFM MUST treat a sensitive parameter as sensitive for every deployment of the application. The
+  WFM in its operator role cannot remove the marking.
 - The vendor SHOULD build the component so that it reads the value through the runtime's secret
   mechanism (section 8), for example a Kubernetes Secret referenced by the chart or a Compose secret
   mounted as a file, rather than through plain configuration values or environment variables.
@@ -188,8 +183,8 @@ Every `200` response is the complete current set of secret values for that deplo
 | `Accept` | *(optional)* The client SHOULD request `application/vnd.margo.deployment-secrets.v1+json`. If it is omitted, the WFM defaults to that format |
 
 Authentication is mTLS with X.509-SVIDs, as on every Management Interface route. The response is
-encrypted on that connection. Where the operator runs a TLS-offloading proxy in front of the WFM,
-the body crosses the hop between proxy and WFM; protecting that hop is the operator's task. No
+encrypted on that connection. Where the WFM deployment includes a TLS-offloading proxy,
+the body crosses the hop between proxy and WFM; protecting that hop is the WFM operator's task. No
 additional encryption of the body is defined in this version (section 10.4).
 
 #### Response Codes
@@ -317,8 +312,8 @@ the WFM Client gets no value.
 ### 6. Rules
 
 These rules cover the interface: what is exchanged, what the fields mean, and what each side does
-on the interface. How a WFM connects to a secret source is its implementation and the operator's
-policy (section 7).
+on the interface. How a WFM connects to a secret source is its implementation and the WFM
+operator's policy (section 7).
 
 The WFM:
 
@@ -371,8 +366,7 @@ its context.
 | --- | --- |
 | Application vendor | Marks sensitive parameters, ships no value, and builds components that read values through the runtime's secret mechanism |
 | Secret source operator, for example a vault team | Holds the values and grants the WFM read access to the paths its deployments need |
-| Operator | Maps each sensitive parameter of a deployment to a secret source, and makes sure every required value exists |
-| WFM | Obtains the values and answers each WFM Client for its deployments (section 6) |
+| WFM (operator) | Obtains the values, maps each sensitive parameter of a deployment to a secret source, makes sure every required value exists, and answers each WFM Client for its deployments (section 6) |
 | WFM Client | Requests the values, applies them through the runtime and never exposes them (section 6) |
 
 A WFM can come to hold a value in two ways. The WFM Client cannot tell them apart and does not need
@@ -382,7 +376,7 @@ to.
   the WFM Client requests it. Vault products have no common interface, so a WFM typically uses one
   adapter per product. The vault stays the system of record. The WFM's vault identity should be
   read-only and limited to the paths its deployments need.
-- **Stored in the WFM.** The operator enters the value into a store of the WFM. This works without
+- **Stored in the WFM.** The WFM operator stores the value in the WFM. This works without
   a vault, but the WFM becomes the holder of the value.
 
 In both cases the WFM holds at least one long-lived root credential: its vault identity, or the
@@ -430,9 +424,9 @@ its secret source run.
 | Application package and registry | No value is part of the package; a sensitive parameter has no default |
 | Configuration in the WFM | Values are never displayed, returned on other routes, logged or exported (section 6) |
 | Desired state | No value and no source detail, only a marker and the secrets version (section 4) |
-| Between WFM Client and WFM | mTLS with X.509-SVIDs under the MIAF TLS requirements, and `Cache-Control: no-store`. A TLS-offloading proxy the operator runs sees the body, and protecting the hop behind it is the operator's task |
+| Between WFM Client and WFM | mTLS with X.509-SVIDs under the MIAF TLS requirements, and `Cache-Control: no-store`. A TLS-offloading proxy the WFM operator runs sees the body, and protecting the hop behind it is the WFM operator's task |
 | Who gets a value | The recognition rules of the WFM Identity Profile on every request, the accepted-client policy, and the check that the deployment is assigned to the caller |
-| In the WFM | Values from an external source are not persisted beyond the request (section 6). Protecting the WFM's root credential is the operator's task |
+| In the WFM | Values from an external source are not persisted beyond the request (section 6). Protecting the WFM's root credential is the WFM operator's task |
 | On the device | Runtime secret mechanisms only, never in the deployment status, removed with the deployment |
 | Between WFM and secret source | The secret source's own authentication and TLS. This connection is outside MIAF; the X.509-SVID is never presented on it |
 
@@ -482,11 +476,9 @@ deployment.
    the placement of `secretsVersion`.
 2. How a WFM learns that a WFM Client supports this route, so that it does not assign a deployment
    with sensitive parameters to a client that cannot install it.
-3. A per-deployment answer, as proposed here, or a complete set for all deployments, as in
-   *Registry access through MIAF*.
-4. Whether value-level encryption is a later extension or part of this version.
-5. A maximum size for a value.
-6. How a gateway WFM Client handles values for devices behind it.
+3. Whether value-level encryption is a later extension or part of this version.
+4. A maximum size for a value.
+5. How a gateway WFM Client handles values for devices behind it.
 
 ## Breaking Changes
 
@@ -506,15 +498,6 @@ be aware of this during the transition.
 
 ## Alternatives considered (optional)
 
-| Alternative | Why not |
-| --- | --- |
-| Plaintext values in the ApplicationDeployment | Desired state is persisted and passed on |
-| Values encrypted to a device key inside the desired state (for example JWE) | Needs device encryption keys, their registration and re-encryption on key rotation, and the WFM still sees the plaintext at configuration. It remains a candidate extension for operators who run TLS-offloading proxies |
-| The device accesses the vault directly with its SVID | Every vault would need to trust the Margo Trust Domain, every device would need reach to the vault, and vaults outside the Trust Domain would need federation |
-| The device obtains a vault token from the WFM and reads the vault itself | Keeps values out of the WFM, but exposes vault topology and reachability to every device and needs vault-specific clients on devices. It may be reconsidered for very large values or dynamic secrets |
-| Carrying values on the Registry Credentials route | That route serves the pullers only and excludes values a workload consumes |
-| A complete set for all deployments in one call | Every call would expose every value of the device; a per-deployment answer limits exposure |
-| Manual configuration on each device | Not central, not revocable, not interoperable. It remains possible outside this proposal |
 
 ## Rejection reason
 
