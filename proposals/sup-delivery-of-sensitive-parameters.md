@@ -112,9 +112,9 @@ parameters:
       secretRef: app-backend/db-password
 
     targets:
-      - pointer: db.existingSecret.password   # Example for helm capabale device
+      - pointer: db.existingSecret.password   #  chart value path for helm capable device
           OR
-      - pointer: DB_PASSWORD                  # Example for compose capable device 
+      - pointer: db-password                  #  logical secret identifier consumed by the component for compose capable device
         components: ["app-backend"]
 
 ```
