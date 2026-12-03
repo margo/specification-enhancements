@@ -25,9 +25,9 @@ The guiding principle is that a Kubernetes cluster is a **managed endpoint**: an
 The agent reports:
 
 1. **API surface**: the Kubernetes version, the API groups and versions served, and installed Custom Resource Definitions (CRDs)
-2. **Cluster resources**: allocatable, requested, and available CPU, memory, ephemeral storage, and extended resources (e.g., GPUs), aggregated across the cluster, plus an optional anonymized per-node summary with architecture and kernel
+2. **Cluster resources**: allocatable and available CPU, memory, ephemeral storage, and extended resources (e.g., GPUs), aggregated across the cluster, plus an optional anonymized per-node summary with architecture and kernel
 3. **Cluster features**: StorageClasses, IngressClasses, and RuntimeClasses as structured objects, with whether each RuntimeClass's handler is installed where the cluster reports it
-4. **Install access scope**: which cluster-scoped resources and namespaces the identity that applies deployments can write, whether that is the agent itself or a tool it delegates to
+4. **Install access scope**: which cluster-scoped resources the identity that applies deployments can create, whether that is the agent itself or a tool it delegates to
 
 Application descriptions match against these characteristics using the approved `matchExpressions` grammar. Nothing in this SUP requires a workload fleet manager (WFM) to understand these characteristics. A WFM in passthrough mode works unchanged, and a WFM that knows the Core vocabulary can use the recommended [Dynamic WFM mappings](#6-recommended-dynamic-wfm-mappings).
 
@@ -50,7 +50,7 @@ Worse, once a WFM starts reasoning about which node a workload should land on, M
 
 ### 3. Device-shaped resource reporting misrepresents cluster capacity
 
-The common characteristics suggested in the schema-agnostic matching SUP (e.g., `margo.org/resource/cpu` as a list of CPUs with core counts) describe a physical machine. For a Kubernetes cluster, the relevant quantities are what the Kubernetes API reports as **allocatable** across the cluster's Ready nodes [[4]], net of kubelet and system reservations. The amount already **requested** by scheduled pods matters too, and so does whether any single node can fit a given pod.
+The common characteristics suggested in the schema-agnostic matching SUP (e.g., `margo.org/resource/cpu` as a list of CPUs with core counts) describe a physical machine. For a Kubernetes cluster, the relevant quantities are what the Kubernetes API reports as **allocatable** across the cluster's Ready nodes [[4]], net of kubelet and system reservations. So does how much of that is still **available** after the requests of pods already scheduled, and whether any single node can fit a given pod.
 
 ### 4. The Kubernetes API already provides a rich capabilities model
 
@@ -87,6 +87,7 @@ The following items are out of scope:
 - Multi-cluster federation or cross-cluster placement
 - Kubernetes distribution conformance. Margo relies on the CNCF Certified Kubernetes program [[17]]
 - Any mechanism by which Margo influences pod-to-node placement inside a cluster
+- The hardware a cluster runs on (vendor, model and serial number of each machine). Matching on product identity belongs in a vendor-specific deployment specification, not in this one
 - Characteristics for devices that aren't Kubernetes clusters, such as Compose hosts. Those need a sibling SUP for the Compose deployment specification. Where the two overlap (kernel, accelerators), it SHOULD use the same property names as this SUP, so one application description can match both
 
 ### SUP dependencies
@@ -105,15 +106,17 @@ This SUP defines the following characteristics, all owned by the Helm deployment
 
 | Key | Required? | Purpose |
 |-----|-----------|---------|
-| `margo.org/deployment/helm` *(placeholder, see note)* | Y | Deployment characteristic: Kubernetes version and served API groups. Its presence is what makes the cluster a Helm target. |
+| `margo.org/deployment/kubernetes` *(placeholder, see note)* | Y | Deployment characteristic: Kubernetes version and served API groups. Its presence is what makes the cluster a Helm target. |
 | `margo.org/kubernetes/custom-resources` | N | Installed CRDs with group, kind, and served versions |
-| `margo.org/kubernetes/resources` | Y | Cluster-aggregated allocatable / requested / available resources, node count, optional per-node summary |
+| `margo.org/kubernetes/resources` | Y | Cluster-aggregated allocatable and available resources, node count, optional per-node summary |
 | `margo.org/kubernetes/storage-classes` | N | Available StorageClasses |
 | `margo.org/kubernetes/ingress-classes` | N | Available IngressClasses |
 | `margo.org/kubernetes/runtime-classes` | N | Available RuntimeClasses |
-| `margo.org/kubernetes/access` | N | Which cluster-scoped resources and namespaces the identity that applies deployments can write |
+| `margo.org/kubernetes/access` | N | Which cluster-scoped resources the identity that applies deployments can create |
 
-> **Note on the deployment characteristic key:** The Helm deployment type identifier is defined by the Helm deployment specification (margo/specification#221). `margo.org/deployment/helm` is used throughout this SUP as a placeholder. The properties defined in [§3.1](#31-deployment-characteristic) attach to whatever identifier is chosen.
+> **Note on the deployment characteristic key:** The Helm deployment type identifier is defined by the Helm deployment specification (margo/specification#221). `margo.org/deployment/kubernetes` is used throughout this SUP as a placeholder. The properties defined in [§3.1](#31-deployment-characteristic) attach to whatever identifier is chosen.
+>
+> This SUP recommends that the identifier be `margo.org/deployment/kubernetes` rather than one that names Helm. Nothing in these characteristics is specific to Helm. They describe the Kubernetes API a deployment is applied to. The first release can support only Helm charts. Plain Kubernetes manifests can then be added later as a non-breaking change under the same key, rather than needing a new one.
 
 Each characteristic is a separate key, so each can evolve independently under the schema-agnostic matching evolution rules. A destructive change to, say, the StorageClass characteristic then requires a new key only for StorageClasses, not for the whole cluster description.
 
@@ -142,14 +145,16 @@ The following rules are normative for the Helm deployment specification:
   The agent MUST convert Kubernetes quantity strings (`"48000m"`, `"196608Mi"`, `"1500Gi"`) into these units. Kubernetes quantity strings MUST NOT appear in numeric properties.
 
   Real nodes rarely report round numbers. Kubelets report memory in `Ki` that doesn't divide evenly into `Mi` (e.g., `"15720592Ki"`), and ephemeral storage often as plain bytes (e.g., `"114381692328"`). So that two agents report the same value for the same cluster:
-  - The agent MUST sum quantities in their base unit (millicores, bytes) and convert once, after summing and after subtracting `requested`. Rounding each node before summing compounds the error across nodes.
+  - The agent MUST sum quantities in their base unit (millicores, bytes) and convert once, after summing and after subtracting requests. Rounding each node before summing compounds the error across nodes.
   - CPU MUST be reported to millicore precision (at most three decimal places).
   - Memory MUST be rounded down to a whole `Mi`. Ephemeral storage MUST be rounded down to two decimal places of `Gi`. Rounding down means a matcher never sees capacity the cluster doesn't have.
   - Resources with no domain prefix that aren't CPU, memory or ephemeral storage (`pods`, `hugepages-2Mi`, `hugepages-1Gi`) are not extended resources and MUST NOT be reported in `extendedResources`.
+- **Case.** Matching compares strings exactly and case-sensitively. Values copied from the Kubernetes API (kinds, API group names, resource names, `scope`, `volumeBindingMode`, class names) MUST be reported exactly as the API returns them, so that an application matches on the same value it writes in its own manifests. Values this SUP defines itself and that aren't copied from the API, such as `platform`, MUST be lowercase.
+- **Matchable and informational properties.** Every property in these characteristics has a use in matching, except the ones marked *Informational*. Informational properties exist for WFMs that choose to couple to this deployment specification, for example to display them or to help with support. Application descriptions SHOULD NOT match on them. They are `kubernetesVersion.gitVersion` and `platform` ([§3.1](#31-deployment-characteristic)), and `kernel.version` ([§3.3](#33-resources)).
 - **Omission.** If the agent cannot determine a characteristic (e.g., its RBAC does not permit listing CRDs), it MUST omit that characteristic rather than report it empty. An empty array means "determined, and there are none"; omission means "unknown".
 - **Snapshots.** All values are point-in-time snapshots. The Kubernetes scheduler remains authoritative. A deployment matched against stale data may still be rejected by quota or remain Pending, and existing deployment status reporting covers that case.
 - **Presence is not health.** A reported StorageClass, IngressClass, RuntimeClass or CRD means the object exists. It does not mean the provisioner, controller or operator behind it works. For example, a cluster can report a default StorageClass whose provisioner has no usable disks, so every PersistentVolumeClaim stays Pending. Matching on these characteristics is necessary, not sufficient. Install-time failures are reported through existing deployment status.
-- **Matching gates placement, not updates.** `requested` and `available` include what deployments already running on the cluster use. Once a deployment is running, its own requests count against `available`. An application holding the only GPU makes the GPU unavailable, so matching it again on its next update would refuse the update. Matching on `available` is only meaningful before a deployment is first placed. When matching applies is Core's decision, not this SUP's. This SUP asks Core to state that matching gates the first placement of a deployment on a device, and that a WFM or agent SHOULD NOT remove or block a running deployment because it no longer matches.
+- **Matching gates placement, not updates.** `available` subtracts what deployments already running on the cluster request. Once a deployment is running, its own requests count against `available`. An application holding the only GPU makes the GPU unavailable, so matching it again on its next update would refuse the update. Matching on `available` is only meaningful before a deployment is first placed. When matching applies is Core's decision, not this SUP's. This SUP asks Core to state that matching gates the first placement of a deployment on a device, and that a WFM or agent SHOULD NOT remove or block a running deployment because it no longer matches.
 - **Evolution.** These characteristics follow the schema-agnostic matching evolution rules: only additive changes under the same key, and a new key for any destructive change.
 
 ---
@@ -167,11 +172,11 @@ This addresses the gap in the current device requirements, where the `.Capabilit
 | kubernetesVersion | object | Y | Kubernetes API server version, from `/version`. |
 | kubernetesVersion.major | integer | Y | Major version. The agent MUST strip any non-numeric suffix from the `/version` `major` field. |
 | kubernetesVersion.minor | integer | Y | Minor version. The agent MUST strip any non-numeric suffix (some distributions report e.g. `"31+"`). |
-| kubernetesVersion.gitVersion | string | Y | The `gitVersion` field from `/version` (e.g., `"v1.31.2+k3s1"`). Informational. |
+| kubernetesVersion.gitVersion | string | Y | *Informational.* The `gitVersion` field from `/version` (e.g., `"v1.31.2+k3s1"`). |
 | apiGroups | array | Y | API groups served by the cluster, from `/api` (core group) and `/apis`. MUST contain at least the core group. |
 | apiGroups[].name | string | Y | API group name (e.g., `"apps"`, `"gateway.networking.k8s.io"`). The core group MUST be the empty string `""`. |
 | apiGroups[].versions | array of string | Y | Served versions in this group (e.g., `["v1", "v1beta1"]`). The preferred version SHOULD be listed first. |
-| platform | string | N | The Kubernetes distribution (e.g., `"k3s"`, `"openshift"`, `"microshift"`, `"rke2"`). Informational only. Application descriptions SHOULD NOT match on it, and SHOULD match on API surface instead. |
+| platform | string | N | *Informational.* The Kubernetes distribution, in lowercase (e.g., `"k3s"`, `"openshift"`, `"microshift"`, `"rke2"`). Application descriptions SHOULD match on API surface instead. |
 
 <details>
 <summary>JSON Schema</summary>
@@ -185,7 +190,7 @@ This addresses the gap in the current device requirements, where the `.Capabilit
   "additionalProperties": false,
   "required": ["key", "properties"],
   "properties": {
-    "key": { "const": "margo.org/deployment/helm" },
+    "key": { "const": "margo.org/deployment/kubernetes" },
     "properties": {
       "type": "object",
       "additionalProperties": false,
@@ -214,7 +219,7 @@ This addresses the gap in the current device requirements, where the `.Capabilit
             }
           }
         },
-        "platform": { "type": "string" }
+        "platform": { "type": "string", "pattern": "^[a-z0-9.-]+$" }
       }
     }
   }
@@ -227,7 +232,7 @@ Example:
 
 ```json
 {
-  "key": "margo.org/deployment/helm",
+  "key": "margo.org/deployment/kubernetes",
   "properties": {
     "kubernetesVersion": { "major": 1, "minor": 31, "gitVersion": "v1.31.2+k3s1" },
     "apiGroups": [
@@ -324,8 +329,7 @@ All values are aggregated over nodes whose `Ready` condition is `True`, excludin
 |----------|------|-----------|-------------|
 | nodeCount | integer | Y | Number of Ready, schedulable nodes. |
 | allocatable | ResourceSet | Y | Sum of each node's `.status.allocatable` [[4]]. |
-| requested | ResourceSet | N | Sum of the effective resource requests of all non-terminated pods (phase not `Succeeded`/`Failed`) bound to those nodes. "Effective" means the same value the scheduler uses [[19]]: the larger of the summed app container requests and the largest regular init container request, plus pod overhead. Restartable init containers (native sidecars) [[28]] run for the life of the pod, so their requests are added to the app containers. They also count toward any regular init container that starts after them. |
-| available | ResourceSet | N | `allocatable` minus `requested`, per resource, floored at zero. REQUIRED if `requested` is reported. Matching cannot do arithmetic, so this value has to be reported directly. |
+| available | ResourceSet | N | `allocatable` minus the requests of pods on those nodes, per resource, floored at zero. See below. Matching cannot do arithmetic, so this value has to be reported directly. |
 | nodes | array of NodeSummary | N | Anonymized per-node summary. RECOMMENDED when nodes are heterogeneous (mixed architectures, accelerators on a subset of nodes) and whenever any node runs a real-time kernel, since `kernel` is only reported here. See [§1](#1-managed-endpoint-model-and-the-scheduler-boundary) rule 5. |
 
 **ResourceSet**
@@ -343,7 +347,11 @@ All values are aggregated over nodes whose `Ready` condition is `True`, excludin
 
 Not every extended resource is a device. Platforms also advertise capacity counters and sentinels this way. For example, OpenShift workload partitioning advertises `management.workload.openshift.io/cores` (1000 per core), and the KubeVirt device plugins advertise `devices.kubevirt.io/kvm` with a count of 1000. The agent reports them unchanged. Application descriptions MUST match extended resources by exact name, never by "any extended resource with a count of at least N".
 
+The requests subtracted for `available` are the effective resource requests of all non-terminated pods (phase not `Succeeded`/`Failed`) bound to the counted nodes. "Effective" means the same value the scheduler uses [[19]]: the larger of the summed app container requests and the largest regular init container request, plus pod overhead. Restartable init containers (native sidecars) [[28]] run for the life of the pod, so their requests are added to the app containers. They also count toward any regular init container that starts after them.
+
 > **Why report `available` at all?** Platform components consume a large share of a small cluster. On a single-node OpenShift cluster with 23.5 allocatable cores, the platform's own pods request about 10 of them. A deployment matched against `allocatable` alone would be offered capacity that doesn't exist.
+>
+> **Why not report the requested total as well?** No application needs to match on it. What an application needs is what's left, and that's `available`. A WFM that wants the requested total can compute it as `allocatable` minus `available`.
 
 **NodeSummary**
 
@@ -353,10 +361,10 @@ Per-node entries deliberately contain no node name, address, label, taint, or co
 |----------|------|-----------|-------------|
 | architecture | string | Y | Value of the node's `kubernetes.io/arch` label (`"amd64"`, `"arm64"`, `"arm"`). |
 | kernel | object | N | The node's running kernel. |
-| kernel.version | string | Y | `.status.nodeInfo.kernelVersion` (e.g., `"5.14.0-570.12.1.el9_6.x86_64+rt"`). Informational. |
+| kernel.version | string | Y | *Informational.* `.status.nodeInfo.kernelVersion` (e.g., `"5.14.0-570.12.1.el9_6.x86_64+rt"`). |
 | kernel.realtime | boolean | Y | `true` if the kernel is built with `PREEMPT_RT`. See below. |
 | allocatable | ResourceSet | Y | This node's `.status.allocatable`. |
-| available | ResourceSet | N | This node's allocatable minus requested. REQUIRED if top-level `requested` is reported. |
+| available | ResourceSet | N | This node's allocatable minus the requests of pods bound to it. REQUIRED if top-level `available` is reported. |
 
 Soft PLCs and motion control need a real-time (`PREEMPT_RT`) kernel. The Kubernetes API has no field that says whether a node has one. The agent determines `kernel.realtime` as follows:
 
@@ -410,7 +418,6 @@ Soft PLCs and motion control need a real-time (`PREEMPT_RT`) kernel. The Kuberne
       "properties": {
         "nodeCount": { "type": "integer", "minimum": 0 },
         "allocatable": { "$ref": "#/$defs/resourceSet" },
-        "requested": { "$ref": "#/$defs/resourceSet" },
         "available": { "$ref": "#/$defs/resourceSet" },
         "nodes": {
           "type": "array",
@@ -452,10 +459,6 @@ Example (three nodes, GPUs on one of them, a real-time kernel on another):
     "allocatable": {
       "cpu": 47.5, "memory": 190464, "ephemeralStorage": 1400,
       "extendedResources": [ { "name": "nvidia.com/gpu", "count": 4 } ]
-    },
-    "requested": {
-      "cpu": 12.25, "memory": 40960, "ephemeralStorage": 20,
-      "extendedResources": [ { "name": "nvidia.com/gpu", "count": 1 } ]
     },
     "available": {
       "cpu": 35.25, "memory": 149504, "ephemeralStorage": 1380,
@@ -634,7 +637,9 @@ Enterprise clusters are commonly multi-tenant, and the Margo agent is often rest
 
 The characteristic describes the identity that applies a deployment's resources to the cluster. When the agent applies charts itself, that identity is the agent. When the agent hands rendering and apply to a local tool, such as an Argo CD application controller, it is that tool's identity, and the agent reports that tool's access instead of its own.
 
-Real clusters don't split cleanly into "cluster-wide" and "a fixed list of namespaces." For example, a cluster-scoped OpenShift GitOps instance can create Namespaces and ClusterRoles but not CRDs. It also gets write access to any namespace labeled for it, rather than to a fixed list. The properties below describe access at that level of detail, while `scope` keeps the common case simple.
+Real clusters don't split cleanly into "cluster-wide" and "namespaced." For example, a cluster-scoped OpenShift GitOps instance can create Namespaces and ClusterRoles but not CRDs. `clusterResources` describes access at that level of detail, while `scope` keeps the common case simple.
+
+The characteristic doesn't list the namespaces the identity can write to. An application can't know a cluster's namespace names ahead of time, so it has nothing to match them against. Choosing the namespace a deployment goes into is the agent's job, not matching's.
 
 | Property | Type | Required? | Description |
 |----------|------|-----------|-------------|
@@ -642,7 +647,6 @@ Real clusters don't split cleanly into "cluster-wide" and "a fixed list of names
 | clusterResources | array | Y | The resources from the reference set that the identity can create. An empty array means none. |
 | clusterResources[].group | string | Y | API group. The core group is the empty string `""`. |
 | clusterResources[].resource | string | Y | Plural resource name (e.g., `"clusterroles"`). |
-| namespaces | array of string | N | The namespaces the identity may deploy into. REQUIRED when `scope` is `"Namespaced"` and `clusterResources` doesn't include `namespaces`. When the identity can create namespaces, a deployment may target a namespace that doesn't exist yet. |
 
 Reference set of cluster-scoped resources, each checked with the `create` verb:
 
@@ -687,23 +691,8 @@ The agent SHOULD determine these values with access reviews [[20]] rather than c
               "resource": { "type": "string" }
             }
           }
-        },
-        "namespaces": { "type": "array", "items": { "type": "string" } }
-      },
-      "if": {
-        "properties": {
-          "scope": { "const": "Namespaced" },
-          "clusterResources": {
-            "not": {
-              "contains": {
-                "required": ["group", "resource"],
-                "properties": { "group": { "const": "" }, "resource": { "const": "namespaces" } }
-              }
-            }
-          }
         }
-      },
-      "then": { "required": ["namespaces"] }
+      }
     }
   }
 }
@@ -737,7 +726,7 @@ Example, for the OpenShift GitOps instance described above:
 {
   "characteristics": [
     {
-      "key": "margo.org/deployment/helm",
+      "key": "margo.org/deployment/kubernetes",
       "properties": {
         "kubernetesVersion": { "major": 1, "minor": 31, "gitVersion": "v1.31.2+k3s1" },
         "apiGroups": [
@@ -767,8 +756,6 @@ Example, for the OpenShift GitOps instance described above:
         "nodeCount": 3,
         "allocatable": { "cpu": 47.5, "memory": 190464, "ephemeralStorage": 1400,
                          "extendedResources": [ { "name": "nvidia.com/gpu", "count": 4 } ] },
-        "requested":   { "cpu": 12.25, "memory": 40960, "ephemeralStorage": 20,
-                         "extendedResources": [ { "name": "nvidia.com/gpu", "count": 1 } ] },
         "available":   { "cpu": 35.25, "memory": 149504, "ephemeralStorage": 1380,
                          "extendedResources": [ { "name": "nvidia.com/gpu", "count": 3 } ] }
       }
@@ -796,7 +783,7 @@ Example, for the OpenShift GitOps instance described above:
     },
     {
       "key": "margo.org/kubernetes/access",
-      "properties": { "scope": "Namespaced", "clusterResources": [], "namespaces": ["margo-apps"] }
+      "properties": { "scope": "Namespaced", "clusterResources": [] }
     }
   ]
 }
@@ -808,11 +795,11 @@ Here `runtime-classes` is reported with an empty array: the agent checked and th
 
 ### 5. Matching examples
 
-Application descriptions use the approved `characteristics` / `matchExpressions` grammar. `property` is an RFC 6901 JSON Pointer relative to the characteristic's `properties` object.
+Application descriptions use the approved `placementConstraints` / `matchExpressions` grammar. `property` is an RFC 6901 JSON Pointer relative to the characteristic's `properties` object.
 
 ```yaml
 deploymentProfiles:
-  - key: margo.org/deployment/helm        # placeholder, see §Overview
+  - key: margo.org/deployment/kubernetes        # placeholder, see §Overview
     id: com-northstarida-vision-helm
     description: GPU inference service, needs Gateway API, cert-manager, and expandable storage.
     components:
@@ -820,15 +807,15 @@ deploymentProfiles:
         properties:
           repository: oci://northstarida.azurecr.io/charts/vision-inference
           revision: 2.1.0
-    characteristics:
+    placementConstraints:
       - matchExpressions:
           # Kubernetes 1.29 or newer
-          - key: margo.org/deployment/helm
+          - key: margo.org/deployment/kubernetes
             property: /kubernetesVersion/minor
             operator: GtEq
             values: [29]
           # Gateway API at v1
-          - key: margo.org/deployment/helm
+          - key: margo.org/deployment/kubernetes
             property: /apiGroups
             operator: ContainsAll
             itemSelector:
@@ -952,6 +939,40 @@ An application that runs its pods under Kata Containers adds:
                   values: [true]
 ```
 
+An application whose chart creates Ingress objects with ingress-nginx annotations needs that controller. Ingress annotations are specific to each controller, and another controller ignores them:
+
+```yaml
+          - key: margo.org/kubernetes/ingress-classes
+            property: /classes
+            operator: ContainsAll
+            itemSelector:
+              matchExpressions:
+                - property: /controller
+                  operator: In
+                  values: ["k8s.io/ingress-nginx"]
+```
+
+An application whose chart creates an Ingress without `ingressClassName` needs a default IngressClass, or no controller serves it. A chart that creates PersistentVolumeClaims without `storageClassName` needs a default StorageClass in the same way:
+
+```yaml
+          - key: margo.org/kubernetes/ingress-classes
+            property: /classes
+            operator: ContainsAll
+            itemSelector:
+              matchExpressions:
+                - property: /isDefault
+                  operator: In
+                  values: [true]
+          - key: margo.org/kubernetes/storage-classes
+            property: /classes
+            operator: ContainsAll
+            itemSelector:
+              matchExpressions:
+                - property: /isDefault
+                  operator: In
+                  values: [true]
+```
+
 ---
 
 ### 6. Recommended Dynamic WFM mappings
@@ -996,21 +1017,21 @@ The Margo agent (WFM client) on a cluster:
    |----------------|--------|
    | deployment | `/version`, `/api`, `/apis` |
    | custom-resources | `apiextensions.k8s.io/v1` CustomResourceDefinitions |
-   | resources | `v1` Nodes (`.status.allocatable`, `.status.conditions`, `.spec.unschedulable`, `.status.nodeInfo.kernelVersion`, `kubernetes.io/arch` and `feature.node.kubernetes.io/kernel-config.PREEMPT_RT` labels), and `v1` Pods (`.spec.containers[].resources.requests`, `.spec.initContainers`, `.spec.overhead`, `.spec.nodeName`, `.status.phase`) for `requested`/`available` |
+   | resources | `v1` Nodes (`.status.allocatable`, `.status.conditions`, `.spec.unschedulable`, `.status.nodeInfo.kernelVersion`, `kubernetes.io/arch` and `feature.node.kubernetes.io/kernel-config.PREEMPT_RT` labels), and `v1` Pods (`.spec.containers[].resources.requests`, `.spec.initContainers`, `.spec.overhead`, `.spec.nodeName`, `.status.phase`) for `available` |
    | storage-classes | `storage.k8s.io/v1` StorageClasses |
    | ingress-classes | `networking.k8s.io/v1` IngressClasses |
    | runtime-classes | `node.k8s.io/v1` RuntimeClasses, and `v1` Nodes (`.status.runtimeHandlers`) for `handlerAvailable` |
    | access | `authorization.k8s.io/v1` SelfSubjectAccessReview for the agent's own identity, or SubjectAccessReview for a delegated identity (e.g., a local Argo CD application controller) |
 
 2. MUST submit the full profile with `PUT /api/v1/profile/{targetName}` (full replace, per the schema-agnostic matching SUP) on startup and whenever a reported value changes.
-3. SHOULD rate-limit updates (RECOMMENDED: no more than once per 60 seconds), and MAY apply a change threshold to `requested`/`available` to avoid continuous churn on busy clusters. `available` moves every time a pod starts or stops, so without a threshold a busy cluster resends its full profile every minute.
+3. SHOULD rate-limit updates (RECOMMENDED: no more than once per 60 seconds), and MAY apply a change threshold to `available` to avoid continuous churn on busy clusters. `available` moves every time a pod starts or stops, so without a threshold a busy cluster resends its full profile every minute.
    - RECOMMENDED threshold: a relative change of more than 10% in available CPU or memory.
    - Changes to API groups, CRDs, classes, node count, or `allocatable` SHOULD NOT be suppressed by a threshold.
-   - An agent that applies a threshold SHOULD still send the full profile at least every 10 minutes, so the WFM's copy of `requested`/`available` never drifts far.
+   - An agent that applies a threshold SHOULD still send the full profile at least every 10 minutes, so the WFM's copy of `available` never drifts far.
 4. MUST NOT report any information prohibited by [§1](#1-managed-endpoint-model-and-the-scheduler-boundary) rule 2.
 5. MUST NOT require `cluster-admin`. It needs:
    - read access (`get`/`list`/`watch`) to the cluster-scoped resources above: Nodes, StorageClasses, IngressClasses, RuntimeClasses, CustomResourceDefinitions. A read-only ClusterRole is sufficient.
-   - `list`/`watch` on Pods cluster-wide, **only** if it reports `requested`/`available`
+   - `list`/`watch` on Pods cluster-wide, **only** if it reports `available`
    - `create` on `subjectaccessreviews`, **only** if it delegates applying to another identity and reports that identity's access ([§3.7](#37-install-access-scope))
    - write access only within its designated namespace(s), unless the cluster provider grants cluster-scoped access. When the agent delegates applying, the delegate holds the write access instead.
 
@@ -1051,7 +1072,7 @@ The Helm deployment specification SHOULD point chart authors at existing upstrea
 - Helm Chart Best Practices [[23]], including the guidance on CRDs [[24]]
 - Pod Topology Spread Constraints [[25]] for spreading replicas across nodes or zones
 - Disruptions and PodDisruptionBudgets [[26]] for keeping replicas available during node maintenance
-- Resource requests and limits [[19]]. Charts SHOULD set requests, because `requested`/`available` and the scheduler both depend on them
+- Resource requests and limits [[19]]. Charts SHOULD set requests, because `available` and the scheduler both depend on them
 - Kubernetes configuration best practices [[27]]
 
 Charts SHOULD express placement and spread intent with these native primitives. They SHOULD NOT depend on specific node names or provider-specific node labels, since Margo does not report those.
@@ -1087,8 +1108,7 @@ These came out of running an implementation of this SUP against single-node Open
    - Report configured address pools for known implementations. That couples the SUP to specific projects.
    - Leave it to applications to match on an implementation's CRDs, and accept that this is presence, not health ([§2](#2-conventions-used-by-these-characteristics)).
 2. **StorageClass health.** A default StorageClass can exist while its provisioner can't provision. On three single-node clusters, the default class's storage operator had failed for lack of a usable disk, and PersistentVolumeClaims sat Pending for 7 days. A matcher would have called each of them eligible. This SUP currently accepts that as a snapshot limitation ([§2](#2-conventions-used-by-these-characteristics), "Presence is not health"). The alternative is for the agent to omit classes whose provisioner isn't healthy, but Kubernetes has no generic signal for provisioner health, unlike `.status.runtimeHandlers` for runtime classes.
-3. **The cost of `requested`/`available`.** Computing them takes a cluster-wide list or watch on Pods ([§7](#7-margo-agent-behavior-on-kubernetes-clusters)). Its cost on large or busy clusters hasn't been measured yet. Neither has whether the 60-second rate limit and 10% threshold in §7 rule 3 are the right defaults. Both should be measured before approval.
-4. **The machines a cluster runs on.** Fleet operators need to know the hardware under a cluster (vendor, model and serial number of each machine) for spares, warranty, firmware campaigns and hazardous-area certification. Some applications would match on it, for example "needs an IoT2050". The nameplate characteristic from the schema-agnostic matching SUP describes the device as one product, and has no place for the machines inside a cluster. A per-machine characteristic conflicts with [§1](#1-managed-endpoint-model-and-the-scheduler-boundary) rule 2, unless it stays anonymized like the node summary. Should this SUP define one, should Core, or neither?
+3. **The cost of `available`.** Computing it takes a cluster-wide list or watch on Pods ([§7](#7-margo-agent-behavior-on-kubernetes-clusters)). Its cost on large or busy clusters hasn't been measured yet. Neither has whether the 60-second rate limit and 10% threshold in §7 rule 3 are the right defaults. Both should be measured before approval.
 
 ## Breaking changes
 
@@ -1103,7 +1123,7 @@ These came out of running an implementation of this SUP against single-node Open
 
 Use only `margo.org/resource/cpu`, `margo.org/peripherals/gpu`, and so on, as suggested in the schema-agnostic matching SUP.
 
-**Not chosen because** those characteristics are shaped like a single physical machine: a list of CPUs with core counts, a list of GPUs. They cannot express allocatable vs. requested, per-node fit, API surface, CRDs, or storage/ingress/runtime classes. A cluster agent MAY report them in addition, if Core or the common guidelines define them.
+**Not chosen because** those characteristics are shaped like a single physical machine: a list of CPUs with core counts, a list of GPUs. They cannot express allocatable vs. available capacity, per-node fit, API surface, CRDs, or storage/ingress/runtime classes. They are also being removed from Core, and characteristics now live in each deployment technology specification. Margo may define common characteristics later. Until then, describing a cluster in the terms Kubernetes itself uses fits the deployment technology better than a machine-shaped description shared across technologies.
 
 ### Report per-node characteristics so the WFM can choose nodes
 
