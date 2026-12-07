@@ -154,6 +154,18 @@ Margo can reduce that work by reusing selected [Notary Project v1.1.0 policy rul
 
 **Reason to consider Cosign/Sigstore.** A single constrained profile lets Margo reuse the Sigstore bundle format and Cosign tooling without requiring every verifier to support every Cosign mode. Compare equivalent private-PKI and disconnected deployments, not enterprise Notation against public-keyless Cosign. The profiles are not wire compatible; publishers may attach both formats during migration, but only the Cosign/Sigstore baseline satisfies this alternative.
 
+#### Upstream project activity
+
+GitHub snapshot collected on 2026-12-08 UTC. The 30-day window is 2026-11-08 through 2026-12-07; the 365-day window is 2025-12-08 through 2026-12-07. Commit counts use the default branch. Issue counts exclude pull requests; open issues are a point-in-time count, and closed issues are counted by closure date. Releases are the latest non-prerelease GitHub releases, not necessarily the versions pinned by this proposal.
+
+| Repository | Latest release | Last default-branch commit (through Dec 7) | Commits (30d / 365d) | Open issues | Issues closed (30d / 365d) |
+|---|---|---|---:|---:|---:|
+| [Notary Project specifications](https://github.com/notaryproject/specifications) | [v1.1.0](https://github.com/notaryproject/specifications/releases/tag/v1.1.0), 2024-08-29 | [`d4b62b9`](https://github.com/notaryproject/specifications/commit/d4b62b949228911bd5e62da4f5f8dd38682d293a), 2025-05-20 | 0 / 0 | 14 | 0 / 0 |
+| [Notation CLI](https://github.com/notaryproject/notation) | [v1.3.2](https://github.com/notaryproject/notation/releases/tag/v1.3.2), 2025-04-27 | [`9ba75db`](https://github.com/notaryproject/notation/commit/9ba75db55de47e084cc969d4d92fc7f38ce4d37a), 2026-10-19 | 0 / 7 | 55 | 0 / 10 |
+| [Cosign](https://github.com/sigstore/cosign) | [v3.1.6](https://github.com/sigstore/cosign/releases/tag/v3.1.6), 2026-11-25 | [`7e6aad1`](https://github.com/sigstore/cosign/commit/7e6aad1e14b144a49e5613f22515160aaa8275bd), 2026-12-07 | 49 / 351 | 124 | 4 / 263 |
+
+Cosign shows more recent releases and more default-branch and issue-closing activity in these windows. That is one maintenance signal, not proof of better security or interoperability. A stable specification is not directly comparable to a CLI, and these counts do not cover related repositories or establish that a project is abandoned. Assess release support, vulnerability response and profile fit separately.
+
 ### Other alternatives
 
 **In-band signature fields in LinkML.** Embedding signature data as schema fields creates a circular dependency: the signature covers the manifest content, but adding the signature to the manifest changes the content that was signed.
