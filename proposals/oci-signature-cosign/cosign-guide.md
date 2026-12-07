@@ -3,359 +3,134 @@
 | | |
 |---|---|
 | Status | Informative (non-normative companion to SUP-03) |
-| Author | Andrii Melashchenko, Belden Inc. |
-| Date | 2026-09-24 |
+| Source | Adapted from the Notary Project guide by Andrii Melashchenko, Belden Inc., in PR #100 |
 
 ## 1. Purpose
 
-This document is an informative companion to [SUP-03: OCI Artifact Signing for Margo](sup-03-oci-signature.md). It provides implementation guidance for the Notary Project signing workflow, PKI deployment advice for different operational environments, and practical examples using the `notation` CLI. This guide does not define requirements — all normative obligations are in SUP-03.
+This document is an informative companion to [SUP-03: OCI Artifact Signing for Margo](cosign.md). It explains the Cosign/Sigstore workflow, PKI deployment choices, examples of operator policy inputs, and how to test a disconnected deployment. This guide does not define requirements — all normative obligations are in SUP-03.
 
-## 2. How Notary Project signing works
+## 2. How Cosign/Sigstore signing works
 
 ### 2.1 Detached referrer architecture
 
-The Notary Project stores signatures as separate OCI artifacts linked to the signed artifact via the OCI Referrers API. The signature never modifies the target artifact's manifest or digest. This detached model is additive-only — new signatures can be attached at any time without affecting existing ones. Multiple parties can independently sign the same artifact. Because signatures reference the target by digest, they remain valid regardless of the registry path the artifact is stored at.
+Cosign stores new-format signatures as separate OCI artifacts linked to the signed artifact by the referrer's `subject` descriptor. The signature never modifies the target artifact's manifest or digest. Multiple parties can independently sign the same artifact. Copying identical target bytes preserves the digest, but verification at a mirror also depends on copying the evidence, making it discoverable, and authorizing the destination scope in operator policy.
 
-```
-┌─────────────────────────────┐
-│  Target Artifact Manifest   │◄── sha256:abc123...
-│  (e.g., Application Package)│
-└──────────────┬──────────────┘
-               │ subject.digest
-               │
-┌──────────────┴──────────────┐
-│  Signature Referrer Manifest│    artifactType:
-│  (OCI Image Manifest)       │    application/vnd.cncf.notary.signature
-└──────────────┬──────────────┘
-               │ layers[0]
-               │
-┌──────────────┴──────────────┐
-│  Signature Envelope Blob    │    mediaType:
-│  (COSE_Sign1 or JWS)        │    application/cose  -or-
-└─────────────────────────────┘    application/jose+json
+```text
+Target OCI manifest or index  ◄── subject ──  Signature referrer manifest
+                                                     │ layers[0]
+                                                     ▼
+                                              Sigstore v0.3 bundle
+                                                     │
+                                                     ▼
+                                          DSSE-signed in-toto statement
+                                             containing target digest
 ```
 
 ### 2.2 Signature manifest structure
 
-A Notary Project v1.1.0 signature manifest is a standard OCI image manifest with a `subject` field pointing to the signed artifact:
+The referrer is an OCI image manifest with an empty config descriptor and one bundle layer. Its `artifactType` and the bundle layer's `mediaType` are both `application/vnd.dev.sigstore.bundle.v0.3+json`. The `subject` descriptor identifies the target. The bundle contains the DSSE envelope, publisher certificate and timestamp evidence. See the [pinned OCI bundle specification](https://github.com/sigstore/cosign/blob/v3.0.4/specs/BUNDLE_SPEC.md) for the descriptor layout.
 
-```json
-{
-  "schemaVersion": 2,
-  "mediaType": "application/vnd.oci.image.manifest.v1+json",
-  "config": {
-    "mediaType": "application/vnd.cncf.notary.signature",
-    "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "size": 0
-  },
-  "layers": [
-    {
-      "mediaType": "application/cose",
-      "digest": "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
-      "size": 1024
-    }
-  ],
-  "subject": {
-    "mediaType": "application/vnd.oci.image.manifest.v1+json",
-    "digest": "sha256:abc123def456789...",
-    "size": 1234
-  },
-  "annotations": {
-    "io.cncf.notary.x509chain.thumbprint#S256": "[\"<leaf-cert-fingerprint>\"]"
-  }
-}
-```
-
-The `config` descriptor has `mediaType` set to `application/vnd.cncf.notary.signature` with an empty blob. The single layer contains the signature envelope (COSE or JWS). The `subject` field links to the target artifact by digest.
+The referrer and its annotations help locate candidates; they do not prove a publisher signed them for the target. Check that the verified DSSE payload is an in-toto Statement v1 with the Cosign signing predicate and that its signed subject digest matches the selected target.
 
 ### 2.3 Discovery protocol
 
-A verifier discovers signatures by querying the OCI Referrers API:
+Look up referrers in the target repository by the target manifest or index digest. With the OCI 1.1 Referrers API, follow pagination. Where the API is not available, use the [OCI 1.1 referrers tag fallback](https://github.com/opencontainers/distribution-spec/blob/v1.1.0/spec.md#listing-referrers). The fallback index is not the legacy Cosign `.sig` tag. Select bundle candidates, then check each referrer manifest and bundle layer against their descriptors.
 
-```
-GET /v2/{name}/referrers/{digest}?artifactType=application/vnd.cncf.notary.signature
-```
-
-The response is an OCI Image Index listing all signature manifests attached to the target digest:
-
-```json
-{
-  "schemaVersion": 2,
-  "mediaType": "application/vnd.oci.image.index.v1+json",
-  "manifests": [
-    {
-      "mediaType": "application/vnd.oci.image.manifest.v1+json",
-      "digest": "sha256:sig-manifest-digest...",
-      "size": 512,
-      "artifactType": "application/vnd.cncf.notary.signature",
-      "annotations": {
-        "io.cncf.notary.x509chain.thumbprint#S256": "[\"<fingerprint>\"]"
-      }
-    }
-  ]
-}
-```
+For a disconnected plant, copy the target and its referrers into the plant registry and verify discovery there. An OCI layout can transport these objects, but this guide does not assume that every tool discovers referrers directly from a layout. When a chart or Compose payload is repackaged to change an embedded reference, it has a different digest; the old signature does not cover the repackaged artifact.
 
 ### 2.4 What the signature protects
 
-The signature binds to the target artifact's manifest digest. Since the OCI manifest references all layers (blobs) by their content-addressable digests, verifying the manifest signature guarantees the integrity of every layer *that this manifest references*. Any modification to any referenced layer changes its digest, which changes the manifest content, which invalidates the signature.
-
-**Scope: a single manifest.** This guarantee is digest-bound to one manifest only. It does **not** extend across artifact tiers. References between the Application Package, Component, and Container Image tiers use mutable OCI tags (`revision`), not digests, so a valid Application Package signature gives no cryptographic assurance about the specific container images ultimately resolved. That cross-tier mutable-tag gap is recorded as a known limitation in SUP-03 §7 (limitation 1) and is deferred to a future SUP that carries pinned digests with the deployment. Do not read "digest-bound" as covering the whole tier graph.
+The signature binds publisher evidence to one OCI root digest. A signed index commits to its child descriptors; verify the chain to the selected platform without treating the child as independently signed. Signing the Application Package does not sign separately resolved Helm charts, Compose artifacts, or images. A digest-pin chain extends only through dependencies that are pinned and checked.
 
 ## 3. Verification walkthrough
 
-### 3.1 The 10 verification steps
+### 3.1 Verification steps
 
-| Step | What happens | On failure |
+| Step | What happens | Example failure |
 |---|---|---|
-| 1. Manifest retrieval | Fetch the target artifact manifest by digest | Fail — artifact not found |
-| 2. Referrers discovery | Query Referrers API for signatures on the manifest digest | Fail if no signatures found and policy is `strict` |
-| 3. Fingerprint filtering | Filter candidate signatures by certificate fingerprint in annotations | Skip non-matching signatures |
-| 4. Trust policy scope matching | Match the artifact's registry scope against configured trust policy entries | Fail — no policy covers this scope |
-| 5. Envelope parsing | Parse the COSE_Sign1 or JWS envelope from the signature blob | Fail — malformed envelope |
-| 6. Certificate chain validation | Validate the signing certificate chain against the configured trust store (RFC 5280 path validation) | Fail — untrusted or invalid chain |
-| 7. Subject identity matching | Verify the signing certificate's subject matches `trustedIdentities` in the trust policy | Fail — identity not trusted |
-| 8. Digest binding verification | Confirm the signed payload's target digest matches the artifact digest being verified | Fail — digest mismatch |
-| 9. Timestamp evaluation | If the signing cert is expired, check for a valid RFC 3161 countersignature proving the signature was created before `notAfter` | Fail if no valid timestamp and cert is expired |
-| 10. Revocation check | If the operator's trust policy enables revocation, check the vendor code-signing PKI's CRL or OCSP endpoint for the leaf certificate's status | Fail — certificate revoked |
+| 1. Resolve and pin | Resolve the target once, validate its manifest or index bytes, and compare any expected digest. | Registry returns content that does not match the selected digest. |
+| 2. Select policy | Match the repository or approved mirror mapping to operator policy. | No trust entry covers a required artifact. |
+| 3. Discover evidence | Retrieve referrers and validate the association and bundle descriptor. | The mirror copied the artifact but dropped the signature. |
+| 4. Check signed claims | Verify the DSSE signature and match its signed subject against the resolved digest. | The referrer points to the right artifact but the signed subject does not. |
+| 5. Establish signing time | Verify the bundled RFC 3161 timestamp over the DSSE signature using approved TSA trust and a trusted clock. | Timestamp is missing, untrusted, or in the future. |
+| 6. Authorize the signer | Validate the signing certificate path at the authenticated signing time, then match the exact authorized URI SAN for that scope. | The publisher's CA is approved, but this URI SAN is not authorized. |
+| 7. Deploy the verified object | Pass the evaluated digest onward and pull by that digest. Check the descriptor chain for a selected index child. | A later pull falls back to the original tag. |
 
-**Revocation is a vendor-PKI and operator-policy behaviour, not a MIAF requirement.** Revocation here is a property of the *publisher's code-signing PKI* (the CA that issued the signing leaf certificate) and of the *operator's trust policy*, which decides whether to consult CRL/OCSP and how to fail when a status is unavailable. SUP-03 §4 does not mandate CRL or OCSP. This is deliberately independent of — and does not contradict — MIAF's SVID revocation stance: MIAF (see the [Margo Identity and Authorization Framework](../../completed/margo-identity-and-authorization-framework.md), §3 cryptographic requirements and §5 certificate validation) uses **no CRL or OCSP** for SVIDs and forbids AIA fetching. The two answer different questions: MIAF revokes *transport identities* through short SVID lifetimes and operator playbooks, whereas an artifact signature is validated against a *code-signing PKI* that may legitimately publish a CRL or run an OCSP responder.
+For a required artifact, at least one candidate must pass all applicable checks. A missing signature, an untrusted signature, and evidence that could not be fetched can lead to the same refusal but should be distinguishable in the recorded result. Record the digest, decision, policy version and reason.
 
-**Air-gapped handling.** Online CRL/OCSP endpoints are frequently unreachable in air-gapped OT environments. When online revocation cannot be reached, operators SHOULD rely on the mechanisms that do not require connectivity:
+### 3.2 Behavior during transition and at GA
 
-- **Short certificate lifetimes** on the signing leaf, so a compromised key ages out quickly without a revocation lookup.
-- **Trust-anchor rotation** — retiring and replacing the publisher root/intermediate the operator has installed, which invalidates every certificate beneath it.
-- **Operator trust-policy choice** — configuring the policy to treat an unreachable revocation endpoint as either soft-fail (accept with log) or hard-fail per site risk tolerance, rather than assuming an online check is always possible.
-
-These are operator and vendor-PKI concerns; none of them is derived from MIAF.
-
-### 3.2 Behavior by verification level
-
-| Level | Crypto failure | Expired cert (no TSA) | Revoked cert | No signatures found |
-|---|---|---|---|---|
-| `strict` | Reject | Reject | Reject | Reject |
-| `permissive` | Reject | Accept with log | Reject | Reject |
-| `audit` | Log and accept | Log and accept | Log and accept | Log and accept |
-| `skip` | Not evaluated | Not evaluated | Not evaluated | Not evaluated |
-
-These semantics are defined in the Notary Project [trust-store-trust-policy.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/trust-store-trust-policy.md) and adopted by SUP-03 by reference. The "Revoked cert" column applies only when the operator's trust policy enables revocation against the vendor code-signing PKI (see step 10); it is not a MIAF-derived requirement, and in an air-gapped deployment where CRL/OCSP is unreachable the operator's policy determines whether an unavailable status is treated as accept-with-log or reject.
+During transition, an operator can explicitly allow unsigned artifacts in a selected scope and record that no signature was verified. At GA, an applicable policy and a valid authorized baseline signature are required for artifacts covered by the mandatory verification rule. An operator's separate treatment of optional publisher or third-party image signatures is not evidence that a required Application Package or component passed verification.
 
 ## 4. PKI deployment models
 
-### 4.1 Self-Signed (Development and Laboratory)
+### 4.1 Private CA (development and laboratory)
 
-**What:** A locally-generated X.509 certificate hierarchy with a self-signed root CA and a leaf signing certificate.
+Use a lab CA, a P-256 publisher key and a leaf with `digitalSignature`, `id-kp-codeSigning`, and the exact URI SAN in the test policy. Configure a lab TSA; a signature without a valid timestamp is not a test of this baseline. Keep lab trust separate from production trust. Test acceptance with the approved SAN, then rotate just the SAN to confirm that a different certificate from the same CA is not enough.
 
-**When:** Laboratory environments, CI/CD pipelines, air-gapped testbeds, rapid prototyping. Not suitable for production.
+### 4.2 Enterprise PKI (production)
 
-**Quick workflow:**
+Use the organization's signing CA and operator-approved TSA; the signing key can be managed through compatible enterprise key storage. At publish time, sign the selected OCI digest with the publisher certificate, attach timestamp evidence, and check that the registry can return the new-format bundle. At verification time, provision local publisher and TSA trust, require the signed timestamp, enforce the publisher URI SAN and exact digest, and use the policy's trust-freshness rule.
 
-```bash
-# Generate root CA (valid 10 years)
-openssl req -x509 -sha256 -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
-  -keyout root-ca.key -out root-ca.crt -days 3650 -subj "/CN=Lab Root CA"
+Do not rely on Cosign defaults or legacy certificate flags as a profile check. A reference implementation needs to select the v0.3 bundle workflow, use explicit private trust inputs, and configure it not to require public TUF, Rekor or SCT evidence. Disabling public evidence checks does not disable the baseline's signature, timestamp, certificate path or publisher authorization checks. Exact commands and example output should accompany the pinned conformance vectors once the complete private-PKI profile has been tested.
 
-# Generate leaf signing cert (valid 1 year)
-openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
-  -keyout leaf.key -out leaf.csr -subj "/CN=developer@example.com"
-openssl x509 -req -in leaf.csr -CA root-ca.crt -CAkey root-ca.key \
-  -CAcreateserial -out leaf.crt -days 365 \
-  -extfile <(printf "keyUsage=digitalSignature\nextendedKeyUsage=codeSigning")
+### 4.3 Regulated production
 
-# Configure notation
-notation cert add --type ca --store lab-store root-ca.crt
-notation key add --name lab-key --plugin-config "key=leaf.key" --plugin-config "cert=leaf.crt"
-
-# Sign
-notation sign --key lab-key registry.example.com/app-package@sha256:abc123...
-
-# Verify
-notation verify registry.example.com/app-package@sha256:abc123...
-```
-
-**Limitations:** No revocation mechanism, no timestamping authority, no third-party trust anchoring. Suitable only for non-production environments.
-
-### 4.2 Enterprise PKI (Production)
-
-**What:** Organization-operated CA infrastructure providing certificate lifecycle management, revocation services (OCSP/CRL), and timestamping.
-
-**When:** Production OT environments, corporate deployments, IEC 62443 compliance scenarios.
-
-**Architecture:**
-
-```
-┌──────────────┐
-│   Root CA    │  (offline, HSM-backed)
-└──────┬───────┘
-       │
-┌──────┴───────┐
-│Intermediate CA│  (online, issues leaf certs)
-└──────┬───────┘
-       │
-┌──────┴───────┐    ┌─────────┐    ┌─────────┐
-│  Leaf Cert   │    │  OCSP   │    │   TSA   │
-│ (code signing)│    │Responder│    │ Server  │
-└──────────────┘    └─────────┘    └─────────┘
-```
-
-**Advantages:**
-
-| Capability | Benefit |
-|---|---|
-| Certificate revocation (OCSP/CRL) | Immediate invalidation of compromised keys |
-| RFC 3161 timestamping | Signatures remain valid beyond certificate expiry |
-| HSM key storage | Private keys never exported in plaintext |
-| Audit trail | Full issuance and signing history |
-
-**Quick workflow:**
-
-```bash
-# Configure notation with KMS-backed key
-notation key add --name prod-key --id "arn:aws:kms:..." --plugin aws-kms
-
-# Sign with timestamping
-notation sign --key prod-key --timestamp-url https://tsa.corp.example.com \
-  registry.example.com/app-package@sha256:abc123...
-
-# Verify
-notation verify registry.example.com/app-package@sha256:abc123...
-```
-
-### 4.3 eIDAS QTSP (Regulated Production)
-
-**What:** Signing certificates issued by an EU Qualified Trust Service Provider, providing legal standing under the eIDAS regulation.
-
-**When:** EU-regulated environments, scenarios where the organization does not operate its own CA infrastructure, multi-vendor supply chains requiring cross-organizational trust.
-
-**Two eSeal levels:**
-
-| Level | Key storage | Legal standing |
-|---|---|---|
-| Advanced Electronic Seal | Software key or standard HSM | Legally recognized, non-qualified |
-| Qualified Electronic Seal | Qualified Signature Creation Device (QSCD) | Highest legal standing under eIDAS |
-
-**Quick workflow:**
-
-```bash
-# Configure notation with QTSP-issued certificate (PKCS#11 or KMS)
-notation key add --name qtsp-key --plugin pkcs11 --id "pkcs11:token=eIDAS;object=seal-key"
-
-# Sign with QTSP's timestamping service
-notation sign --key qtsp-key --timestamp-url https://tsa.qtsp-provider.eu \
-  registry.example.com/app-package@sha256:abc123...
-
-# Verify (root CA from EU Trusted List)
-notation verify registry.example.com/app-package@sha256:abc123...
-```
-
-The EU Trusted List of QTSPs is available at: <https://eidas.ec.europa.eu/efda/tl-browser/>
+An organization may have qualified-seal, custody or audit requirements in addition to this profile. Check those separately against the actual key service, certificates, timestamps and validation process. A passing baseline signature is not evidence of eIDAS qualification or CRA compliance.
 
 ### 4.4 Comparison matrix
 
-| Criterion | Self-Signed | Enterprise PKI | eIDAS QTSP |
+| Criterion | Laboratory | Enterprise PKI | Disconnected verification |
 |---|---|---|---|
-| Trust anchor | Self-generated root | Organization root CA | QTSP root (EU Trusted List) |
-| Key storage | File system | HSM recommended | QSCD required (Qualified) |
-| Revocation | None | OCSP / CRL | OCSP / CRL (provider-managed) |
-| Timestamping | None | Organization TSA | Provider TSA |
-| Cost | Free | Infrastructure + operational | Per-certificate or subscription |
-| Production suitable | No | Yes | Yes |
-| Regulatory alignment | None | IEC 62443, internal policy | eIDAS, EU CRA, IEC 62443 |
+| Publisher trust | Isolated lab CA and URI SAN | Approved enterprise CA path and URI SAN | Same trust policy, provisioned locally |
+| Timestamp | Lab TSA, explicitly trusted | Approved enterprise or external TSA | Bundled evidence; no TSA connection at verification time |
+| Artifact distribution | Test OCI registry | Publisher registry or authorized mirror | Target and referrers imported into an authorized local mirror |
+| Trust updates | Lab provisioning | Operator-managed lifecycle | Transfer approved updates and enforce freshness limits |
 
 ### 4.5 Provisioning trust at fleet scale
 
-SUP-03 §5 keeps trust material off the Margo Management Interface, which raises the operator's practical question: how do many devices receive their roots and trust policy? This is a device-management concern, and the mechanism is left to the device vendor and the operator's existing device-management and PKI tooling — SUP-03 does not prescribe a protocol. Fleet trust-anchor provisioning (getting the anchor onto devices that are never all in the same place) and keeping revocation current across the fleet are the genuinely hard parts; they are named here as the vendor's and operator's responsibility rather than solved by this SUP.
+Treat publisher material as input to operator onboarding. Apply policy and trust updates through device management, not through Desired State. Do not silently accept expired trust information for a required artifact under enforcing policy. A disconnected verifier cannot learn of new revocation or compromise before trusted updates reach it; a timestamp does not solve that problem.
 
 ## 5. Publisher signing material examples
 
 ### 5.1 Directory structure
 
-Application Developers package their signing material with the following layout:
+One publisher might deliver the following onboarding material. The layout is illustrative, not a standard:
 
-```
-acme-corp-signing-material/
-├── certificates/
-│   ├── root-ca.crt            # PEM-encoded root CA certificate
-│   └── tsa-root-ca.crt        # PEM-encoded TSA root CA (if timestamping used)
-├── trustpolicy-template.json   # Trust policy with registryScopes placeholder
-└── README.md                   # Installation instructions
+```text
+publisher-onboarding/
+  publisher-root.pem
+  publisher-intermediates.pem
+  README.md  # suggested repository scope and intended publisher URI SAN
 ```
 
-### 5.2 Trust policy template
+The operator separately validates the TSA trust material, which may come from a different source. A delivered certificate is a proposal for trust, not proof that an operator has approved it.
 
-```json
-{
-  "version": "1.0",
-  "trustPolicies": [
-    {
-      "name": "acme-corp-artifacts",
-      "registryScopes": [
-        "REPLACE_WITH_YOUR_REGISTRY/acme-corp/*"
-      ],
-      "signatureVerification": {
-        "level": "strict"
-      },
-      "trustStores": [
-        "ca:acme-corp"
-      ],
-      "trustedIdentities": [
-        "x509.subject: C=US, O=Acme Corp, CN=release-signing@acme-corp.example.com"
-      ]
-    }
-  ]
-}
-```
+### 5.2 Trust policy inputs
+
+| Input | Example operator decision |
+|---|---|
+| Repository scope | Authorize `registry.example.com/acme/pump-monitor` and map it explicitly to `plant-registry.example/acme/pump-monitor`. |
+| Publisher identity | Require the exact URI SAN `https://acme.example/publishers/pump-monitor`. |
+| Signing and timestamp trust | Approve the Acme signing CA path and separately approve the organization's TSA trust. |
+| Lifecycle | Record policy version, freshness requirements and what to do when trusted information is stale. |
+
+These inputs are semantic examples, not a Cosign policy-file format or a Margo schema.
 
 ### 5.3 Operator installation
 
-1. **Copy root CA certificate** to the notation trust store directory:
-   ```bash
-   mkdir -p ~/.config/notation/truststore/x509/ca/acme-corp/
-   cp certificates/root-ca.crt ~/.config/notation/truststore/x509/ca/acme-corp/
-   ```
-
-2. **Copy TSA root CA** (if timestamping is used):
-   ```bash
-   mkdir -p ~/.config/notation/truststore/x509/tsa/acme-corp/
-   cp certificates/tsa-root-ca.crt ~/.config/notation/truststore/x509/tsa/acme-corp/
-   ```
-
-3. **Edit registryScopes** in `trustpolicy-template.json` to match your registry configuration:
-   ```bash
-   sed -i 's|REPLACE_WITH_YOUR_REGISTRY|registry.yourorg.example.com|g' trustpolicy-template.json
-   ```
-
-4. **Merge into your trust policy** at `~/.config/notation/trustpolicy.json`:
-   ```bash
-   # If no existing policy, copy directly:
-   cp trustpolicy-template.json ~/.config/notation/trustpolicy.json
-
-   # If existing policy, append the trust policy entry to the trustPolicies array.
-   ```
+1. Confirm publisher identity and trust material through an independently trusted onboarding channel.
+2. Provision approved policy and trust to WFM and participating device verifiers through operator management. Do not load policy from the artifact or the Margo workload payload.
+3. Import the target and referrers. With public network access disabled, verify an approved artifact at the mirror and record the result.
+4. Repeat with a missing referrer, a different signer, a stale trust update and a moved tag. Confirm that failure is reported and that a successful verification never authorizes a later pull by the original tag.
 
 ## 6. Third-party / unsigned artifacts
 
-SUP-03 §2 scopes upstream third-party container images out of the signing *obligation*, but under a `strict` production trust policy an unsigned artifact simply fails verification ("No signatures found = Reject", see §3.2) and blocks deployment. Two practical paths handle this:
-
-1. **Re-publish and re-sign (recommended).** The publisher mirrors the third-party image into its own registry and signs it under its own identity. This is standard supply-chain practice and keeps the whole deployment verifiable under a single trust anchor — the operator's consolidated trust policy covers it with no exception.
-2. **Operator-accepted, auditable exception.** Where re-signing is not feasible, the operator scopes an explicit exception in the trust policy for the specific registry/repository (via `registryScopes`, see §5.2), consciously accepting the risk. This is a deliberate, recorded decision — not a silent gap.
-
-A machine-readable declaration that a deployment *intentionally* contains unsigned artifacts is a larger design question, deferred as an open item (see SUP-03 §7).
+A publisher signing a chart or Compose component does not vouch for what a mutable upstream image tag resolves to. If an operator wants runtime image enforcement, configure policy and require the runtime to use the evaluated digest. An operator may use separate upstream evidence or scope an exception to a particular upstream artifact. Do not confuse that exception with a successful signature verification or apply it to enrollment of required publisher artifacts.
 
 ## 7. References
 
-- CNCF Notary Project Specifications v1.1.0 — <https://github.com/notaryproject/specifications/tree/v1.1.0>
-- Notation CLI — <https://github.com/notaryproject/notation>
-- OCI Distribution Specification v1.1.0 — <https://github.com/opencontainers/distribution-spec/tree/v1.1.0>
-- OCI Image Specification v1.1.0 — <https://github.com/opencontainers/image-spec/tree/v1.1.0>
-- IETF RFC 3161 — Internet X.509 PKI Time-Stamp Protocol
-- IETF RFC 5280 — Internet X.509 PKI Certificate and CRL Profile
-- IETF RFC 7515 — JSON Web Signature (JWS)
-- IETF RFC 9052 — CBOR Object Signing and Encryption (COSE): Structures and Process
-- EU Trusted List Browser — <https://eidas.ec.europa.eu/efda/tl-browser/>
-
----
-
-*This document is informative. All normative requirements are in [SUP-03](sup-03-oci-signature.md).*
-
-*Prepared by Andrii Melashchenko (Belden Inc.), 2026-10-19.*
+- [SUP-03](cosign.md) — normative profile and acceptance tests for this draft.
+- [Cosign v3.0.4 OCI bundle specification](https://github.com/sigstore/cosign/blob/v3.0.4/specs/BUNDLE_SPEC.md) and [verification options](https://github.com/sigstore/cosign/blob/v3.0.4/pkg/cosign/verify.go#L227-L277).
+- [Sigstore bundle schema](https://github.com/sigstore/protobuf-specs/tree/v0.5.0) and [in-toto Statement v1](https://github.com/in-toto/attestation/blob/v1.1.2/spec/v1/statement.md).
+- [OCI Distribution Specification v1.1.0](https://github.com/opencontainers/distribution-spec/blob/v1.1.0/spec.md#listing-referrers), [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280), and [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161).

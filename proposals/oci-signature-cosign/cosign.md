@@ -4,43 +4,29 @@
 |-------|-------|
 | SUP ID | SUP-03 |
 | Title | OCI Artifact Signing for Margo |
-| Status | Draft |
+| Status | Draft — Cosign alternative |
 | Category | Cat 2 — Enhancement |
-| Created | 2025-03-15 |
-| Revised | 2026-10-19 |
-| Revision | v1.1 |
 | Depends on | SUP-00 "The Helm Way" (PR #67, MERGED), SUP-01 "Compose OCI" (PR #68, MERGED) |
 | Anchor feature | margo/specification issue #138 |
 
 ## Owner
 
-@javatask — Andrii Melashchenko, Belden Inc.
+The original Notary Project proposal was prepared by @javatask — Andrii Melashchenko, Belden Inc. This draft is a Cosign alternative derived from [PR #100](https://github.com/margo/specification-enhancements/pull/100), not an adopted requirement.
 
-## Changes in v1.1
+## Changes from v1.1
 
-This revision responds to the PR #100 review (phil-abb, samuel-greising). Reviewers checking only the delta can read the sections below.
-
-| # | Section | Change |
-|---|---|---|
-| 1 | §2 Signing obligations | Signing obligation recast as an **artifact property** ("a Margo application artifact MUST be signed; its signature MUST verify"), actor-agnostic and conformance-testable; developer pre-publish self-verify lowered MUST → SHOULD. |
-| 2 | §4 Verification, item 6 | Expired-certificate rule restated as three explicit cases (valid → accept; expired + RFC 3161 timestamp → accept; expired + no timestamp → **reject**), removing the prior double-negative. |
-| 3 | §6 Conformance actors | Added rationale for the WFM vs WFM Client requirement asymmetry (placement + staged adoption); Known Limitation 2 cited as the bound on client-side enforcement, not the cause. |
-| 4 | §5, §7 item 3, Requirements alignment | Trust-material distribution reframed from "out of scope" to a normative, payload-observable boundary: a conformant WFM MUST NOT include publisher signing material or trust policy in any Management Interface payload. Mechanism left to the device vendor. |
-| 5 | Alternatives considered → Cosign | *(pending owner rewrite)* rejection rationale to rest on identity binding + scheme fragmentation rather than the inaccurate online-only claim. |
-| 6 | §5 Publisher signing material | Clarified that the trust-policy template is an onboarding input; the operator composes one consolidated fleet trust policy that the verifier evaluates. |
-| 7 | §7 Known limitations | Added item 4: no machine-readable "declared-unsigned" mechanism (deferred). Companion guide gains a "Third-party / unsigned artifacts" section and a fleet-scale provisioning note. |
+This revision retains SUP-03's artifact scope, detached signatures, phased adoption and operator-controlled trust. It replaces the Notary Project wire format and policy with one constrained Sigstore profile. Reviewers can find the format and cryptographic changes in §§1–3, the verification and trust changes in §§4–5, and the adoption delta in §6.
 
 ## Summary
 
-This SUP defines the digital signature requirements for Margo OCI artifacts. It adopts the CNCF Notary Project specifications (v1.1.0) by reference as the signing and verification framework, and specifies which Margo actors sign which artifacts, how verification is performed, and how publisher signing material is distributed to enable trust.
+This SUP defines the digital signature requirements for Margo OCI artifacts. It specifies which Margo artifacts require signatures, how verification is performed, and how publisher signing material is distributed to enable trust. Cosign v3 is the reference implementation; conformance is to the profile, not to a particular CLI.
 
 ## Reason for proposal
 
-- The Margo specification currently has no OCI-native signing model for application artifacts.
+- The Margo specification recommends Application Package signing but does not define an interoperable signing profile.
 - No standardized verification workflow exists for WFM or WFM Client implementations.
 - No trust policy framework defines how operators configure signature acceptance criteria.
-- No mechanism exists for Application Developers to distribute signing material to downstream consumers.
-- Regulatory frameworks including the EU Cyber Resilience Act (CRA) and IEC 62443 require software integrity verification in industrial environments.
+- Registry access control answers who can upload or fetch an artifact. A signature answers whether an approved publisher signed the exact OCI object selected for deployment. Neither a successful pull nor a digest check alone establishes publisher identity.
 
 ## Requirements alignment acknowledgement
 
@@ -51,174 +37,112 @@ This SUP addresses the following features from the TWG Feature Backlog:
 
 | Acceptance criterion | SUP-03 coverage |
 |---|---|
-| Signing model defined for OCI artifacts | §2 Signing obligations |
+| Signing model defined for OCI artifacts | §§2–3 Signing obligations and cryptographic profile |
 | Verification workflow for WFM | §4 Verification |
-| Trust policy configuration | §4 adopted by reference from Notary Project |
-| Publisher signing material format | §5 Publisher signing material |
+| Trust policy configuration | §5 Publisher signing material |
+| Publisher signing material and provisioning | §5 Publisher signing material |
 | Conformance obligations per actor | §6 Conformance actors and obligations |
 
-**Scope boundary:** Publisher signing material and trust policy are provisioned over an operator / device-management channel distinct from the Margo Management Interface; the device-management protocol itself is left to the device vendor (see §5 and Known Limitation 3). Digest pinning across artifact tiers is deferred to a future SUP.
+**Scope boundary:** Publisher signing material and trust policy are provisioned over an operator / device-management channel distinct from the Margo Management Interface. The device-management protocol and signing of Desired State itself are outside this SUP.
 
 ## Technical proposal
 
 ### 1. Normative references
 
-Margo adopts the following CNCF Notary Project specifications (v1.1.0) in full. Where Margo narrows or extends, this SUP states the delta explicitly.
-
-**Release tracking.** The Notary Project versions by release, so this SUP pins to the tag **v1.1.0** — the latest released tag at the time of writing. All Notary references in this SUP and its companion guide resolve against `v1.1.0`, not `main`. Unreleased `main` drift (for example the renaming of `trustpolicy.json` to `trustpolicy.oci.json`) is out of scope until it appears in a tagged release; a future revision of this SUP moves the pin deliberately after reviewing the release notes. Margo does not track Notary `main`.
-
 | Specification | Reference |
 |---|---|
-| Signature Specification | [signature-specification.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/signature-specification.md) |
-| COSE Signature Envelope | [signature-envelope-cose.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/signature-envelope-cose.md) |
-| JWS Signature Envelope | [signature-envelope-jws.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/signature-envelope-jws.md) |
-| Signing and Verification Workflow | [signing-and-verification-workflow.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/signing-and-verification-workflow.md) |
-| Trust Store and Trust Policy | [trust-store-trust-policy.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/trust-store-trust-policy.md) |
-| Signing Scheme | [signing-scheme.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/signing-scheme.md) |
-
-Additional normative references:
-
-| Specification | Reference |
-|---|---|
-| OCI Distribution Specification | v1.1.0 |
-| OCI Image Specification | v1.1.0 |
-| RFC 9052 | CBOR Object Signing and Encryption (COSE): Structures and Process |
-| RFC 7515 | JSON Web Signature (JWS) |
-| RFC 3161 | Internet X.509 PKI Time-Stamp Protocol |
-| RFC 5280 | Internet X.509 PKI Certificate and CRL Profile |
+| OCI Image Specification | [v1.1.0](https://github.com/opencontainers/image-spec/tree/v1.1.0) |
+| OCI Distribution Specification | [v1.1.0](https://github.com/opencontainers/distribution-spec/blob/v1.1.0/spec.md#listing-referrers) |
+| Sigstore bundle schema | [Sigstore protobuf specifications v0.5.0](https://github.com/sigstore/protobuf-specs/tree/v0.5.0) |
+| OCI bundle attachment | [Cosign v3.0.4 OCI bundle specification](https://github.com/sigstore/cosign/blob/v3.0.4/specs/BUNDLE_SPEC.md) |
+| in-toto Statement | [Statement v1](https://github.com/in-toto/attestation/blob/v1.1.2/spec/v1/statement.md) |
+| Internet X.509 PKI certificate and CRL profile | [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280) |
+| Internet X.509 PKI time-stamp protocol | [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161) |
 
 ### 2. Signing obligations
 
-| Artifact | Signer | Requirement |
+| Artifact | Signer | GA requirement |
 |---|---|---|
 | Application Package manifest | Application Developer | **MUST** sign |
-| Compose Archive manifest | Application Developer | **MUST** sign |
-| Helm Chart OCI manifest | Application Developer | **MUST** sign |
+| Compose Archive OCI manifest or index | Application Developer | **MUST** sign |
+| Helm Chart OCI manifest or index | Application Developer | **MUST** sign |
 | Container images published by the developer | Application Developer | **SHOULD** sign |
 
-A Margo application artifact **MUST** be signed, and its signature **MUST** verify against the configured trust policy, subject to the adoption staging in §6 (SHOULD in v1-alpha1, MUST at GA; where no trust policy is configured for a registry scope, unsigned artifacts remain deployable during the transition, per §6). This obligation is a property of the artifact, verifiable by a conformance suite that takes the artifact as input — it is independent of who signed it or when. The signing obligation applies only to artifacts the Application Developer directly publishes to a registry. Upstream third-party container images are outside the scope of this SUP; see the companion guide, "Third-party / unsigned artifacts".
-
-Application Developers **SHOULD** verify their own signatures before publishing a signed artifact to a registry. This is a pre-publish good practice, not a conformance point, because no Margo actor can observe it.
+Signing obligations apply to artifacts the Application Developer directly publishes to a registry and are subject to the adoption staging in §6. Test publisher conformance on the published artifact and its signatures, not the publisher's private CI process. Application Developers **SHOULD** verify the published form against an equivalent policy as a release check. Upstream third-party container images are outside the publisher signing obligation; operators may require separate provenance or grant explicit, scoped exceptions.
 
 ### 3. Cryptographic profile
 
-This section defines a normative mandatory-to-implement (MTI) algorithm set so that any two conformant Margo implementations can verify each other's signatures. The set is a **deliberate narrowing** to match the MIAF cryptographic baseline ([MIAF §3 "Cryptographic requirements"](../../completed/margo-identity-and-authorization-framework.md)): a Margo device that already implements MIAF for identity should not carry a second, lower cryptographic floor for the supply chain. This is an alignment of algorithms only — it does **NOT** claim that MIAF governs artifact-signing keys, which are issued by the publisher's code-signing PKI, not by a MIAF Trust Domain.
+- **Target.** Sign the SHA-256 digest of the exact top-level OCI manifest or index selected for the artifact. The signature on an index commits to its child descriptors; a verifier of a selected child **MUST** follow and check the descriptor chain. It does not count as a standalone signature on the child, nor cover images identified by mutable references inside chart or Compose payloads.
+- **Envelope and signed binding.** Use a Sigstore v0.3 bundle carrying a DSSE envelope with payload type `application/vnd.in-toto+json`. The payload is an in-toto Statement v1 with `_type` set to `https://in-toto.io/Statement/v1`, `predicateType` set to `https://sigstore.dev/cosign/sign/v1`, and a single subject identifying the target by its `sha256` digest. The verifier **MUST** check this signed binding, not just the unsigned OCI `subject` or predicate annotation. Legacy digest-derived Cosign signature tags, Notary envelopes and other attestations do not satisfy the baseline.
+- **OCI representation.** Use an OCI 1.1 image manifest with `subject` identifying the target manifest or index, an empty config descriptor, and one bundle layer. Both the referrer's `artifactType` and the bundle layer's `mediaType` are `application/vnd.dev.sigstore.bundle.v0.3+json`. Publish in the target repository.
+- **Publisher credential.** The mandatory-to-implement signing algorithm is ECDSA P-256 with SHA-256. The bundle carries an X.509 leaf certificate with `digitalSignature` key usage and `id-kp-codeSigning` extended key usage. The verifier validates the certificate path to an operator-approved root, with operator-provisioned intermediates where needed, and checks an exact, authorized URI SAN under the trust-policy entry for the artifact. A trusted CA alone does not authorize a publisher. A private PKI, including a lab CA, can issue baseline credentials. Raw-key, public or private keyless, and other signing modes may coexist as separately profiled evidence but do not substitute for a baseline signature.
+- **Trusted signing time.** Require a bundled RFC 3161 timestamp over the DSSE signature value, validated against operator-approved TSA trust material. Evaluate the publisher certificate path at the authenticated signing time, rejecting timestamps outside the certificate validity window or in the future relative to the verifier's trusted clock. This permits verification after signing-certificate expiry, subject to operator policy. Missing or invalid timestamps do not satisfy this profile. The baseline does not require Rekor, Fulcio, public certificate-transparency evidence, or public TUF services. That choice does not provide transparency-log inclusion evidence.
 
-Mandatory-to-implement algorithms:
-
-| Algorithm | Requirement |
-|---|---|
-| **ES256** (ECDSA P-256 + SHA-256) | Verifiers **MUST** implement. |
-| **PS256** (RSA-PSS, modulus ≥ 3072 bits, + SHA-256) | Verifiers **MUST** implement. |
-
-- Verifiers **MUST** implement both ES256 and PS256, because a verifier cannot know in advance which algorithm a publisher will use.
-- Signers **MUST** use at least one of ES256 or PS256.
-- **RS256** (RSA PKCS#1 v1.5) **MUST NOT** be used for Margo artifact signatures.
-- Verifiers **MUST** support both the COSE and JWS signature envelopes.
-
-Broader parameters are RECOMMENDED (informative), not mandated:
-
-| Parameter | Recommendation |
-|---|---|
-| ECDSA curve | P-256 (MTI) or P-384 |
-| RSA key size | Larger than the 3072-bit floor where operator policy requires it |
-| Signing scheme | notary.x509 |
-| Timestamping | Include an RFC 3161 TSA response when the certificate validity period is shorter than the expected artifact lifetime |
+Cosign v3.0.4 is the initial implementation reference: [signed statement construction](https://github.com/sigstore/cosign/blob/v3.0.4/cmd/cosign/cli/sign/sign.go#L157-L208), [bundle publication](https://github.com/sigstore/cosign/blob/v3.0.4/pkg/oci/remote/write.go#L395-L411), and [verification options](https://github.com/sigstore/cosign/blob/v3.0.4/pkg/cosign/verify.go#L227-L277). The combination above is a proposed interoperability profile, not a claim that an unconfigured Cosign invocation enforces it.
 
 ### 4. Verification
 
-The Workload Fleet Manager (WFM) **MUST** verify artifact signatures when the configured trust policy verification level is not `skip`.
-
-The WFM Client **SHOULD** verify artifact signatures before deploying workloads to the device.
-
-Verification requirements:
-
-1. Verification **MUST** be performed against the target artifact's OCI manifest digest.
-2. Verifiers **MUST** discover signatures via the OCI Referrers API, filtered on `artifactType=application/vnd.cncf.notary.signature`.
-3. Certificate path validation **MUST** conform to RFC 5280.
-4. The leaf certificate **MUST** carry the Key Usage `digitalSignature`. The Extended Key Usage `id-kp-codeSigning` is OPTIONAL: the leaf certificate **MAY** carry it, and where an EKU extension is present it **MUST NOT** contain `anyExtendedKeyUsage`, `id-kp-serverAuth`, `id-kp-clientAuth`, `id-kp-emailProtection`, or `id-kp-timeStamping`. This matches the Notary Project v1.1.0 [signature-specification.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/signature-specification.md) leaf-certificate requirements, which mandate `digitalSignature` but do not require `id-kp-codeSigning`. Margo does not add a delta here; operators who wish to require `id-kp-codeSigning` express that through trust-policy configuration, not through this normative baseline.
-5. Signature validity binds to the manifest digest, not the registry path. A signature remains valid after the artifact is mirrored to a different registry.
-6. Certificate expiry is evaluated as three explicit cases: (a) a signing certificate valid at verification time **MUST** be accepted; (b) an expired signing certificate **MUST** be accepted when an embedded RFC 3161 timestamp proves the signature was created before the certificate's `notAfter` time; (c) an expired signing certificate with no such timestamp **MUST** be rejected. This is the `strict`-level baseline; per-level modulation (for example `permissive` accept-with-log) is adopted by reference per item 7 and detailed in the companion guide §3.2.
-7. Per-level verification semantics (`strict`, `permissive`, `audit`, `skip`) are adopted by reference from the Notary Project [trust-store-trust-policy.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/trust-store-trust-policy.md).
+1. Resolve the artifact reference to a digest and verify the digest of the selected OCI manifest or index. If an expected digest was supplied, require a match. Treat a tag as a lookup input, not a verified identity.
+2. Select the operator-authorized policy for the artifact's repository or approved mirror mapping. Discover candidates via the OCI 1.1 Referrers API or, where unavailable, the OCI 1.1 referrers tag fallback. Check pagination, referrer and layer descriptors, and the target association before reading a bundle. Discovery hints may narrow the search but cannot substitute for verification.
+3. Verify the bundle, its signed digest binding, certificate path, required timestamp and scoped publisher identity. A required artifact passes only if at least one baseline signature satisfies the full policy; malformed, unrelated or unauthorized candidates do not count.
+4. Use the verified digest for every subsequent handoff and pull of that artifact. Do not resolve the original tag again. If an actor cannot preserve the verified identity to the point of use, it **MUST NOT** report enforced verification for that path.
+5. On failure for a required artifact, deny authorization or abort deployment, as applicable. Record the digest, decision, policy version and reason (e.g. missing signature, malformed evidence, unauthorized signer, mismatched digest, unavailable evidence or stale trust material). Allocation of a standard Margo verification-failure status code is deferred; failure enforcement is not.
 
 ### 5. Publisher signing material
 
-Publisher signing material is the set of artifacts an Application Developer provides to enable downstream signature verification.
+Publisher signing material is the set of artifacts an Application Developer provides to enable downstream signature verification. The publisher supplies its signing CA material, required intermediates, intended publisher URI SAN and a suggested repository scope as onboarding inputs. TSA trust material is also required for verification.
 
-Publisher signing material **MUST** include:
+The operator independently authenticates and approves these inputs; an artifact or a bundled certificate cannot appoint its own trust anchor. Each active policy entry identifies the authorized repository scope (including any approved mirror mapping), exact publisher identity, permitted signing trust anchors and associated TSA trust. The operator controls policy versions, freshness limits, and trust updates. This proposal specifies policy semantics, not a common policy file syntax or a new distribution protocol. Publisher inputs are not per-artifact policies the verifier activates automatically.
 
-1. **Root CA certificate(s)** — PEM-encoded X.509 v3 certificates forming the trust anchor for the signing certificate chain.
-2. **Trust policy template** — A trust policy document conforming to the Notary Project [trust-store-trust-policy.md](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/trust-store-trust-policy.md) schema, with `registryScopes` left as a placeholder for operator customization.
-3. **README** — Human-readable installation instructions.
+Provision policy and trust through the operator/device-management plane. The WFM **MUST NOT** use Desired State or other Margo Management Interface messages to introduce or change the device's artifact-signing trust. The party that tells a device what to run cannot thereby tell it what to trust.
 
-Publisher signing material and the operator trust policy are provisioned over an operator or device-management channel — firmware, device onboarding, and the device-owner PKI — and **MUST NOT** be delivered to a verifier as part of any Margo Management Interface (workload-plane) payload. A conformant WFM therefore **MUST NOT** include publisher signing material or trust policy in the Desired State or any other Management Interface message it sends to a device; a conformance suite can check this by inspecting Management Interface payloads. The rationale is separation of planes: the party that tells a device what to run should not also be the party that tells it what to trust, because collapsing the two would let a compromised or mistaken WFM make a bad artifact appear authentic. The device-management protocol that carries the trust material is left to the device vendor; this SUP states the boundary, not the mechanism. The initial root of trust is ideally established in firmware or onboarding (an immutable, out-of-band anchor the WFM cannot reach or overwrite), while the operational trust policy — which publishers an operator accepts — flows over that same device-management channel over the device's life and is therefore not frozen in firmware.
+For an air-gapped deployment, import the target, the detached referrers, and the evidence needed to verify them. Provision trust and policy separately. An in-plant mirror must preserve the target manifest bytes, signature evidence and discoverable association. An OCI layout can transport these objects for import; a verifier reading that layout directly needs a compatible local discovery mechanism, which is not standardized here. A digest-preserving copy without referrers is insufficient. A registry rename alone need not change the digest, but rewriting a chart or Compose payload produces a different artifact requiring a new verification decision and, if required, a new signature. The operator must explicitly authorize mirror scope rather than trusting all locations by digest.
 
-**Terminology note:** This SUP uses the term "publisher signing material" exclusively. The term "trust bundle" is reserved for MIAF SPIFFE Trust Bundles to avoid ambiguity.
-
-The trust policy template is an **onboarding input to the operator**, not a per-application policy a verifier loads at verification time. For each publisher, the operator reviews the root CA and template once at onboarding and composes a **single consolidated trust policy for the fleet**. The verifier evaluates that one consolidated policy — not N per-application templates. This avoids an accumulation of independent active policies and keeps a single, uniform trust decision across the fleet.
+The signer needs access to its signing key and a TSA at signing time; these may be internal services. The disconnected verifier needs the carried evidence, provisioned trust, policy, and a trusted clock, not a connection to the TSA or public Sigstore. It cannot learn about new revocations or compromises until the operator supplies updated trusted information. In enforcing mode, missing or stale trust information required by policy fails closed. A timestamp does not prove an absence of compromise or confer legal qualification.
 
 ### 6. Conformance actors and obligations
 
-| Actor | Obligation | v1-alpha1 (transition) | GA specification release |
+| Actor | Obligation | Transition | GA specification release |
 |---|---|---|---|
-| Application Developer | Sign artifacts per §2 | **SHOULD** | **MUST** |
-| WFM | Verify signatures when trust policy level ≠ `skip` | **SHOULD** | **MUST** |
-| WFM Client | Verify signatures before deploying workloads | **MAY** | **SHOULD** |
+| Application Developer | Application Package and publisher-distributed Helm and Compose OCI components carry a baseline signature. | **SHOULD** | **MUST** |
+| Application Developer | Container images directly published by the application publisher carry a baseline signature. | **SHOULD** | **SHOULD** |
+| WFM | Verify required signatures before authorizing deployment. | **SHOULD** | **MUST** |
+| WFM Client | Independently verify required artifacts it fetches or deploys, before using them. | **MAY** | **SHOULD** |
 
-When no trust policy is configured for a given registry scope, verification is not performed. Unsigned artifacts remain deployable. This default permits incremental adoption during the transition period.
-
-The stronger verb on the WFM relative to the WFM Client is deliberate, for two reasons. First, **placement**: the WFM resolves and hands down the artifact set, making it the natural fleet-wide enforcement point, so it carries the stronger obligation. Second, **staged adoption**: resource-constrained devices receive the softer verb during the transition period and tighten at GA, which is the SHOULD→MUST staging already expressed in the table above. The WFM Client can and should verify what it pulls directly; Known Limitation 2 bounds only its ability to enforce verification on the container engine's own image pulls, and is the bound on client-side end-to-end enforcement — not the cause of the verb asymmetry.
+During transition an operator **MAY** explicitly allow unsigned artifacts for selected scopes, with a recorded outcome that distinguishes them from successfully verified artifacts. At GA the WFM **MUST** reject a required artifact without an applicable trust entry or a valid authorized signature; there is no implicit skip. This does not turn the recommendation to sign publisher images into a universal image-signing mandate.
 
 ### 7. Known limitations
 
-1. **Mutable tag references between tiers.** Signing binds to a single manifest digest, but references between Application Package, Component, and Container Image tiers use mutable OCI tags. A consumer verifying an Application Package signature has no cryptographic assurance that referenced container images have not changed. Digest pinning is deferred to a future SUP.
-
-2. **WFM Client cannot interpose on image pulls.** The container engine (e.g., kubelet, podman) pulls container images directly. The WFM Client cannot enforce signature verification on those pulls without a device-level admission controller, which is outside Margo's scope.
-
-3. **Publisher signing material distribution is a device-management concern.** Publisher signing material and trust policy are provisioned over an operator / device-management channel distinct from the Margo Management Interface (see §5). This SUP defines the plane boundary but not the device-management protocol, which is left to the device vendor.
-
-4. **No machine-readable "declared-unsigned" mechanism.** There is no standardized way for an Application Developer to declare that a deployment intentionally contains unsigned third-party artifacts, so an operator must handle them through trust-policy exceptions (see the companion guide, "Third-party / unsigned artifacts"). A declarative mechanism is deferred to a future revision.
+1. **Mutable tag references between tiers.** The Application Package signature does not authorize separately resolved Helm/Compose artifacts or images. An application-level digest chain is possible only for dependencies that are explicitly pinned and checked. [Specification PR #239](https://github.com/margo/specification/pull/239) proposes optional component pins; it is separate from this signing profile. Compose archive layer-integrity verification still applies independently of publisher signature verification.
+2. **WFM Client cannot necessarily interpose on image pulls.** The profile does not claim that WFM Clients can intercept arbitrary container-engine pulls. A runtime adapter that enforces image policy must ensure that the image actually pulled is the one evaluated.
+3. **Publisher signing material distribution is a device-management concern.** This SUP defines the plane boundary, not the protocol for automatic provisioning.
+4. **No machine-readable "declared-unsigned" mechanism.** Operators handle third-party or unsigned images through their policy; an application declaration is not a substitute for operator authorization.
 
 ### 8. Affected specification files
 
-| File | Change |
-|---|---|
-| `system-design/specification/applications/application-registry.md` | Add cross-reference to the signing profile |
-| `system-design/specification/security/signing-profile.md` (NEW) | Normative Margo signing profile |
+Add the common signing and trust-policy requirements to Margo Core, reference them from the Application Registry and workload-management requirements, and coordinate artifact identification and verification hooks with the Helm and Compose deployment specifications. Do not introduce a Desired State signature or repurpose MIAF identities for publisher signing. A separate change may address desired-state signatures or automated trust provisioning.
 
-No LinkML schema changes are required.
+### 9. Acceptance tests
 
-The removal of the legacy PGP signing prose and the `keyLocation` field is **owned by SUP-01** ("Compose OCI", PR #68), which replaces `ComponentProperties` with `repository`/`revision`/`wait`/`timeout`. SUP-03 does not re-claim those edits and assumes they land with SUP-01's integration. If SUP-03 is integrated before SUP-01's edits reach the specification, confirm the PGP/`keyLocation` state with the docs owners rather than editing those passages here.
+Before advancing this profile, publish interoperable test vectors and demonstrate the proposed combination with pinned tools and at least two independent verifiers. Include:
+
+- Successful offline verification of a private-PKI, timestamped signature, with no public Sigstore network access and no Rekor/SCT evidence. Include an intermediate CA and expiry-after-signing case.
+- Rejection of unsigned content, wrong digest, mismatched referrer association, wrong SAN, untrusted CA, untrusted or missing TSA evidence, and a timestamp outside certificate validity.
+- Round trips against native OCI Referrers API and OCI fallback, including a paginated result, digest-preserving mirroring, and a mirror missing the signature. Test both a manifest and an index with a selected platform child.
+- Rejection of tag movement between verification and use, rejection on stale required trust information, and preservation of trust when a WFM attempts to supply replacement roots through the workload interface.
+
+Evaluate verifier footprint on representative devices before tightening device-side obligations. This draft does not claim that external demos, tool defaults, or eIDAS/CRA compliance establish Margo conformance.
 
 ## Alternatives considered
 
-**Cosign / Sigstore.** Sigstore's keyless signing model requires an online transparency log (Rekor) and OIDC identity binding via Fulcio. These dependencies are unsuitable for air-gapped operational technology environments where persistent internet connectivity cannot be assumed.
+**Notary Project / Notation.** PR #100 adopts the Notary Project specifications to achieve uniformity. A narrow Cosign/Sigstore profile can pursue that goal without requiring every verifier to support every Cosign mode. The profiles are not wire compatible; during migration publishers may attach signatures in both formats, but only the baseline format satisfies this proposal. Compare the alternatives using equivalent offline, publisher-authorization, mirroring and verifier-cost tests, not by comparing an enterprise Notation workflow with public-keyless Cosign alone.
+
+**Con of Cosign/Sigstore: Margo must define and maintain the verification policy.** The Sigstore bundle format defines how signature evidence is packaged, not which evidence Margo verifiers must accept or reject. PR #100 adopts Notary Project's trust policy and verification workflow by reference; the Cosign alternative must specify those decisions on top of the bundle format, including publisher authorization, timestamp handling, and offline trust and revocation behavior. This adds specification, implementation, and conformance-testing work for Margo and creates a risk that verifiers make different decisions if the rules are underspecified.
 
 **In-band signature fields in LinkML.** Embedding signature data as schema fields creates a circular dependency: the signature covers the manifest content, but adding the signature to the manifest changes the content that was signed.
-
-**PGP / OpenPGP.** PGP lacks an OCI storage model, has no standardized timestamping mechanism, provides no practical certificate revocation, and has minimal container ecosystem tooling support.
 
 **OCI manifest annotations.** Writing signature data into manifest annotations mutates the manifest digest, invalidating any signature computed over the original content.
 
 ## Companion documents
 
-- [SUP-03 Implementation Guide](sup-03-oci-signature-guide.md) — Non-normative guidance with worked examples.
-
-## References
-
-- IETF RFC 2119 — Key words for use in RFCs to Indicate Requirement Levels
-- IETF RFC 3161 — Internet X.509 Public Key Infrastructure Time-Stamp Protocol
-- IETF RFC 5280 — Internet X.509 PKI Certificate and CRL Profile
-- IETF RFC 7515 — JSON Web Signature (JWS)
-- IETF RFC 9052 — CBOR Object Signing and Encryption (COSE): Structures and Process
-- CNCF Notary Project Specifications v1.1.0 — <https://github.com/notaryproject/specifications/tree/v1.1.0>
-- OCI Distribution Specification v1.1.0
-- OCI Image Specification v1.1.0
-
-## Rejection reason
-
-> Not applicable — SUP is in active development.
-
----
-
-*Prepared by Andrii Melashchenko (Belden Inc.), 2026-10-19.*
+- [SUP-03 Implementation Guide](cosign-guide.md) — Non-normative guidance with worked examples.
