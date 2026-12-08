@@ -72,6 +72,7 @@ The SUP has been approved and the SUP group is working on updating the specifica
 |@MayTakeUpTo8Hours | Compose deployment profile as a single Compose project | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/103) |
 |@samuel-greising | Native deployment type for OS package and image updates | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/109) |
 |@Beckhoff-PaulH | Registry access through MIAF | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/111) |
+|@phil-abb | Remove duplicated application description content from the application deployment manifest | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/114#issuecomment-7523318101) |
 
 
 ## SUP Owner SUP Checklist
