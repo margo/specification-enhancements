@@ -24,6 +24,8 @@ This SUP fulfills the requirements in [TWG Feature #201](https://github.com/marg
 
 ## Technical proposal
 
+
+
 The `Application Description` contains a `version` attribute in the `metadata` section.
 This `version` attribute does not follow any conventions, hence it is difficult to identify if an app version precedes or supersedes a running app version.
 
@@ -35,6 +37,15 @@ Attributes added under `upgradeInfo` are as below -
 | `previousVersion` | string | Y | Provides the previous version to establish the antecedants |
 | `replaceTargetVersions` | []string | N | Provides the previous versions of the app which need to be mandatorily replaced by this version. Any running versions NOT mentioned here, will not be replaced. If this parameter is NOT provided, then none of the previously running versions of the app will be replaced  |
 | `upgradeStrategy` | UpgradeStrategy | N | Provides a hint to how a `DeploymentProfile` should action the upgrade. If this parameter is NOT provided, the `DeploymentProfile` will choose the default action supported  |
+| `upgradeReadiness` | UpgradeReadiness | N | Specifies if the WFM Client should with the app, if it is ready for an upgrade before interrupting it as required by the `upgradeStrategy`. If NOT provided, the WFM and WFM Client will interrupt the running app as defined in `upgradeStrategy` |
+
+**UpgradeReadiness**
+
+| Attribute | Type | Required? | Description |
+| `upgradeReadinessProbeNeeded` | boolean | Y | if yes, a corresponding HTTP:REQUEST string which the app can respond to needs to be provided in `upgradeReadinessProbe` |
+| `upgradeReadinessProbe` | string | N | HTTP request sent to the application, if a HTTP 200 is received, then it means the app can be upgraded. Example - "GET http://localhost:8080/readyToUpgrade" |
+
+**UpgradeStrategies**
 
 List of possible `UpgradeStrategies`, Application Supplier must choose a single, most appropriate value -
 | Permissible Values |	Description |
@@ -52,7 +63,7 @@ However, the Application Supplier MUST ensure the app supports the required auto
 
 ## Breaking Changes
 
-This SUP does not break existing featues and functions.
+This SUP does not break existing features and functions.
 The additions to the `metadata` section are optional parameters.
 
 ## Alternatives considered (optional)
