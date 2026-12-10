@@ -16,9 +16,9 @@ This proposal adds bounded collection types while reusing the existing parameter
 
 ## Requirements alignment acknowledgement
 
-This proposal applies to the existing Application Description parameter and configuration surface; it does not add a new Margo interface or deployment lifecycle.
+This proposal applies to the existing Application Description parameter and configuration surface; it does not add a new Margo interface or change deployment behavior.
 
-The support for parameters has been in the Application Description since the beginning so this enhancing a feature that already exists to address limitations. For this reason it is associated [child epic 13](https://github.com/margo/product_management/issues/13).
+The support for parameters has been in the Application Description since the beginning so this is enhancing a feature that already exists to address limitations. For this reason it is associated [child epic 13](https://github.com/margo/product_management/issues/13).
 
 **Scope:** Add `list` and `dictionary` schema types and the validation, user-interface, target-application, and compatibility behavior described below.
 
@@ -47,12 +47,16 @@ The following YAML illustrates the proposed shape within the existing Applicatio
 ```yaml
 parameters:
   serverNames:
-    value: [server1, server2]
+    value:
+      - server1
+      - server2
     targets:
       - pointer: servers
         components: [example-app]
   retryLimits:
-    value: {primary: 3, backup: 1}
+    value: 
+      primary: 3
+      backup: 1
     targets:
       - pointer: retryLimits
         components: [example-app]
@@ -95,6 +99,7 @@ In this example, every `serverNames` item must be a non-empty string, and every 
 | `minItems` | integer | No | Inclusive minimum number of items in a present list. |
 | `maxItems` | integer | No | Inclusive maximum number of items in a present list. |
 
+
 #### Dictionary schema
 
 | Attribute | Type | Required? | Description |
@@ -104,6 +109,7 @@ In this example, every `serverNames` item must be a non-empty string, and every 
 | `minEntries` | integer | No | Inclusive minimum number of entries in a present dictionary. |
 | `maxEntries` | integer | No | Inclusive maximum number of entries in a present dictionary. |
 | `keyRegexMatch` | string | No | Regular expression that every dictionary key must match, using the same regular-expression semantics as the existing `regexMatch` schema attribute. |
+| `fixedSet` | boolean | No | If `true`, a user should not be allow to add or remove entries and only be allow to modify the value and not the key. If `true` the set of fixed dictionary entries must be defined as the default parameter value. Defaults to `false`. |
 
 All collection size limits **MUST** be non-negative integers. If both minimum and maximum are specified, the minimum **MUST NOT** exceed the maximum. These limits apply to an explicitly supplied or defaulted collection, including an empty collection; they do not apply when an optional collection is absent. Consequently, `allowEmpty: true` does not override a `minItems` or `minEntries` constraint that rejects an empty collection.
 
