@@ -42,6 +42,7 @@ Attributes added under `upgradeInfo` are as below -
 **UpgradeReadiness**
 
 | Attribute | Type | Required? | Description |
+| --- | --- | --- | --- |
 | `upgradeReadinessProbeNeeded` | boolean | Y | if yes, a corresponding HTTP:REQUEST string which the app can respond to needs to be provided in `upgradeReadinessProbe` |
 | `upgradeReadinessProbe` | string | N | HTTP request sent to the application, if a HTTP 200 is received, then it means the app can be upgraded. Example - "GET http://localhost:8080/readyToUpgrade" |
 
