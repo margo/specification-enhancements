@@ -98,7 +98,7 @@ In this example, every `serverNames` item must be a non-empty string, and every 
 | `items` | inline scalar schema | Yes | Schema applied independently to every list item. |
 | `minItems` | integer | No | Inclusive minimum number of items in a present list. |
 | `maxItems` | integer | No | Inclusive maximum number of items in a present list. |
-
+| `fixedSet` | boolean | No | If `true`, a user should not be allow to add or remove items and only be allowed to modify item values. If `true` the set of fixed list items must be defined as the default parameter value. Defaults to `false`. |
 
 #### Dictionary schema
 
