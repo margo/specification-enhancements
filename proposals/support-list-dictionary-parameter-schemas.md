@@ -98,7 +98,6 @@ In this example, every `serverNames` item must be a non-empty string, and every 
 | `items` | inline scalar schema | Yes | Schema applied independently to every list item. |
 | `minItems` | integer | No | Inclusive minimum number of items in a present list. |
 | `maxItems` | integer | No | Inclusive maximum number of items in a present list. |
-| `fixedSet` | boolean | No | If `true`, a user should not be allow to add or remove items and only be allowed to modify item values. If `true` the set of fixed list items must be defined as the default parameter value. Defaults to `false`. |
 
 #### Dictionary schema
 
@@ -109,7 +108,6 @@ In this example, every `serverNames` item must be a non-empty string, and every 
 | `minEntries` | integer | No | Inclusive minimum number of entries in a present dictionary. |
 | `maxEntries` | integer | No | Inclusive maximum number of entries in a present dictionary. |
 | `keyRegexMatch` | string | No | Regular expression that every dictionary key must match, using the same regular-expression semantics as the existing `regexMatch` schema attribute. |
-| `fixedSet` | boolean | No | If `true`, a user should not be allow to add or remove entries and only be allow to modify the value and not the key. If `true` the set of fixed dictionary entries must be defined as the default parameter value. Defaults to `false`. |
 
 All collection size limits **MUST** be non-negative integers. If both minimum and maximum are specified, the minimum **MUST NOT** exceed the maximum. These limits apply to an explicitly supplied or defaulted collection, including an empty collection; they do not apply when an optional collection is absent. Consequently, `allowEmpty: true` does not override a `minItems` or `minEntries` constraint that rejects an empty collection.
 
