@@ -40,7 +40,7 @@ For a disconnected plant, copy the target and its referrers into the plant regis
 
 ### 2.4 What the signature protects
 
-The signature binds publisher evidence to one OCI root digest. A signed index commits to its child descriptors; verify the chain to the selected platform without treating the child as independently signed. Signing the Application Package does not sign separately resolved Helm charts, Compose artifacts, or images. A digest-pin chain extends only through dependencies that are pinned and checked.
+The signature binds publisher evidence to one OCI root digest. A signed index commits to its child descriptors; verify the chain to the selected platform without treating the child as independently signed. For example, a signed Application Package (layer 3) can cover a Helm chart or Compose artifact (layer 2) if the package commits to the component digest. It can also cover a container image (layer 1) if the component commits to the exact image digest used. Verify every link and check that operator policy authorizes the upper-layer signer to cover the lower-layer artifact. A mutable tag without a committed digest, or an override to a different digest, breaks that path; it does not invalidate coverage on other branches.
 
 ## 3. Verification walkthrough
 
@@ -56,11 +56,13 @@ The signature binds publisher evidence to one OCI root digest. A signed index co
 | 6. Authorize the signer | Validate the signing certificate path at the authenticated signing time, then match the exact authorized URI SAN for that scope. | The publisher's CA is approved, but this URI SAN is not authorized. |
 | 7. Deploy the verified object | Pass the evaluated digest onward and pull by that digest. Check the descriptor chain for a selected index child. | A later pull falls back to the original tag. |
 
-For a required artifact, at least one candidate must pass all applicable checks. A missing signature, an untrusted signature, and evidence that could not be fetched can lead to the same refusal but should be distinguishable in the recorded result. Record the digest, decision, policy version and reason.
+For a verified result, at least one direct signature or inherited path must pass all applicable checks. Distinguish a missing signature, an untrusted signature and unavailable evidence in the report. Record the digest, mode, signature result, deployment decision, policy version and reason separately.
 
-### 3.2 Behavior during transition and at GA
+### 3.2 Choosing an enforcement mode during transition and at GA
 
-During transition, an operator can explicitly allow unsigned artifacts in a selected scope and record that no signature was verified. At GA, an applicable policy and a valid authorized baseline signature are required for artifacts covered by the mandatory verification rule. An operator's separate treatment of optional publisher or third-party image signatures is not evidence that a required Application Package or component passed verification.
+Consider the same intact but unsigned Application Package in three environments. In production, the default `enforce` mode rejects it. An operator can configure `audit` for an integration device group to run the checks, report `failed`, and allow deployment. For an isolated development device, the operator can explicitly configure `skip` to omit signature checks and report `skipped`. Neither exception makes the package signed or changes the publisher's obligations.
+
+Configure these exceptions through operator management, not in the application or Desired State. A development label supplied by the publisher cannot relax production policy. In every mode, keep the digest handoff and mandatory OCI integrity checks: a manifest, index or required layer that fails its expected digest check still blocks deployment. See [SUP-03 §4](cosign.md#signature-enforcement-modes).
 
 ## 4. PKI deployment models
 
