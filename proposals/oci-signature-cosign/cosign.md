@@ -28,13 +28,6 @@ This SUP defines the digital signature requirements for Margo OCI artifacts. It 
 - No trust policy framework defines how operators configure signature acceptance criteria.
 - Registry access control answers who can upload or fetch an artifact. A signature answers whether an approved publisher signed the exact OCI object selected for deployment. Neither a successful pull nor a digest check alone establishes publisher identity.
 
-## Why this proposal chooses Cosign
-
-- **Reuse existing OCI signing tools and formats.** Cosign can attach Sigstore bundles as detached OCI referrers without changing the signed artifact. Margo can specify one interoperable baseline without requiring every verifier to support every Cosign mode.
-- **Support industrial deployments without public Sigstore services.** The proposed profile uses private publisher PKI and carries timestamp evidence so a disconnected verifier can check signatures with locally provisioned trust. The signer still needs access to a timestamp authority when obtaining a timestamp.
-- **Consider long-term upstream maintenance.** The [upstream activity snapshot](#upstream-project-activity) shows more recent releases and greater commit and issue-closing activity for Cosign than for the Notary Project specifications or the Notation CLI. For a long-lived Margo dependency, the lower observed activity raises a question about future maintenance and support. It does not establish that either Notary project is abandoned or that Cosign is more secure.
-- **Keep the trade-off explicit.** Unlike PR #100's Notary approach, the Sigstore bundle format does not supply the verification policy Margo needs. Margo must define and maintain those rules. See [the comparison with the Notary proposal](#comparison-with-the-notary-project--notation-proposal) for feature coverage and differences.
-
 ## Requirements alignment acknowledgement
 
 This SUP addresses the following features from the TWG Feature Backlog:
@@ -42,15 +35,26 @@ This SUP addresses the following features from the TWG Feature Backlog:
 - [margo/specification issue #138](https://github.com/margo/specification/issues/138) — OCI artifact signing and verification
 - [margo/specification issue #36](https://github.com/margo/specification/issues/36) — Application package integrity
 
-| Acceptance criterion | SUP-03 coverage |
+The [technology-neutral requirements](cosign-comparison.md#technology-neutral-requirements) separate the backlog outcomes from proposed industrial constraints and optional capabilities. The priorities are for working-group review, not additional conformance rules. A mandatory signing **strategy** for a tier does not mean every artifact in that tier needs a separate signature.
+
+| Outcome to assess for either proposal | Where this draft addresses it |
 |---|---|
-| Signing model defined for OCI artifacts | §§2–3 Signing obligations and cryptographic profile |
-| Verification workflow for WFM | §4 Verification |
-| Trust policy configuration | §4 Signature enforcement modes and §5 Publisher signing material |
-| Publisher signing material and provisioning | §5 Publisher signing material |
-| Conformance obligations per actor | §6 Conformance actors and obligations |
+| R1–R2: Authenticate the authorized publisher and the selected content across vendors | §§3–5 Signed binding, identity and trust; §9 independent verification |
+| R3: Define coverage for packages, Helm/Compose components and container images | §§2 and 7 Direct and inherited coverage, image and runtime limits |
+| R4: Explain how the WFM and device verify and deploy the same artifact | §§4 and 6 Verification, digest handoff and actor obligations |
+| R5: Preserve verifiability after replication to a local registry | §§4–5 Discovery, mirror authorization and evidence transfer; §9 mirror tests |
+| R6: Identify infrastructure and operator responsibilities | §5 Signing material, local trust, timestamping and provisioning boundary |
+| R7–R8: Support disconnected operation and explicit deployment decisions | §§4–5 Enforcement, reporting and trust freshness; offline lifecycle decisions remain open |
 
 **Scope boundary:** Publisher signing material and trust policy are provisioned over an operator / device-management channel distinct from the Margo Management Interface. The device-management protocol and signing of Desired State itself are outside this SUP.
+
+## Why this proposal chooses Cosign
+
+This draft proposes Cosign for teams that already publish OCI artifacts with Sigstore tooling and want to reuse that infrastructure for Margo. One constrained bundle profile gives device vendors a common target without requiring every Cosign mode. Private publisher PKI and carried timestamp evidence allow a design without public Sigstore services; the signer still needs a timestamp authority. Detached signatures and disconnected verification are goals shared with Notary, not reasons on their own to prefer Cosign.
+
+**The trade-off is policy ownership.** Notary supplies more verification rules by reference. Margo would have to specify and maintain more of them for Cosign. If existing Notation policy deployments outweigh Sigstore reuse, or the additional policy work proves too costly, the choice could favor Notary. The [coverage matrix](cosign-comparison.md#coverage-and-gap-closure) identifies the work on both sides.
+
+The [upstream activity snapshot](#upstream-project-activity) raises a long-term support question because the Notary specifications and Notation CLI showed less recent activity than Cosign. Treat that as a secondary maintenance consideration, not proof of abandonment, a security requirement or a substitute for interoperability evidence.
 
 ## Technical proposal
 
@@ -173,7 +177,7 @@ Evaluate verifier footprint on representative devices before tightening device-s
 
 The comparison is against the [requirements and rationale in PR #100](https://github.com/javatask/specification-enhancements/blob/91ed4104dd6ad3e5c15a439010986eb47befebaf/proposals/oci-signature/sup-03-oci-signature.md). The goal is to cover the same use cases and security requirements, not to read Notation policy files, reproduce Notary's workflow step for step, or verify its signature envelopes. Coverage below is at the proposal level; it does not establish implementation parity.
 
-See the [detailed comparison with PR #100](cosign-comparison.md) for how each proposal handles the same deployment scenarios, which differences are Margo policy choices, and which decisions remain open.
+See the [technology selection assessment](cosign-comparison.md) for the requirements, evidence and gaps, [effort and risk estimates](cosign-comparison.md#effort-and-risk), [optional scenarios](cosign-comparison.md#optional-scenarios) and [shared validation plan](cosign-comparison.md#shared-validation-plan).
 
 | PR #100 requirement or selection argument | Cosign/Sigstore proposal and remaining differences |
 |---|---|

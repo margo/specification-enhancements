@@ -2,7 +2,44 @@
 
 This is an informative companion to [the Cosign proposal](cosign.md). It compares the six points in its [summary table](cosign.md#comparison-with-the-notary-project--notation-proposal) with [PR #100, revision 91ed410](https://github.com/javatask/specification-enhancements/blob/91ed4104dd6ad3e5c15a439010986eb47befebaf/proposals/oci-signature/sup-03-oci-signature.md) and its [original implementation guide](https://github.com/javatask/specification-enhancements/blob/91ed4104dd6ad3e5c15a439010986eb47befebaf/proposals/oci-signature/sup-03-oci-signature-guide.md). It compares proposed behavior, not measured results or adopted Margo requirements.
 
-**The main choice is who defines the verification rules.** PR #100 adopts the Notary Project v1.1.0 specifications, including a policy model and verification workflow. Notation is an implementation. The alternative uses Sigstore bundles and Cosign v3.0.4 as an implementation reference. It gives Margo more control over deployment policy, but also makes Margo responsible for specifying and testing more of that policy. Neither choice requires a device to run the signing CLI.
+## Technology-neutral requirements
+
+**Decide what a deployment must guarantee before choosing how to sign it.** The first six rows trace [feature #138](https://github.com/margo/specification/issues/138) and [package signing issue #36](https://github.com/margo/specification/issues/36). The checks translate those needs into proposed acceptance criteria. R7–R8 are proposed industrial operating constraints, not quoted backlog mandates. R9–R10 are recommendations. The working group should confirm these priorities before comparing candidates.
+
+| ID and priority | Outcome and reason | Observable acceptance condition |
+|---|---|---|
+| R1 · Mandatory | Authenticate both the content and the authorized supplier. A valid signature from the wrong supplier is insufficient. | In an enforcing deployment, accept the approved artifact and reject changed bytes, a different signed digest and a signer authorized only for another repository. |
+| R2 · Mandatory | Give independent vendors a common verification contract. Otherwise the same release may deploy on one device and fail on another. | Two independent verifiers using equivalent trust inputs and policy agree on the mandatory test cases, including failures. |
+| R3 · Mandatory | Define how packages, Helm charts, Compose components and images are signed or covered. A package label alone says nothing about runtime images. | For each tier, identify the signer, evidence and limits of coverage. A mutable image reference never counts as a verified image. |
+| R4 · Mandatory | Define WFM and device verification and preserve the approved object's identity through deployment. A tag can move after authorization. | Disclose which actor verifies. If a tag moves from A to B after approval, use A or refuse the deployment, never silently deploy B. |
+| R5 · Mandatory | Preserve verification after registry replication so plants can use local copies. | Accept an unchanged artifact with its evidence at an approved mirror. Detect missing evidence and reject an unauthorized mirror in enforcing mode. |
+| R6 · Mandatory | Identify required services, trust inputs and their owners. A publisher or workload cannot grant itself trust. | Document publisher and operator setup, including any shared infrastructure. A workload cannot install a replacement trust anchor or relax enforcement. |
+| R7 · Proposed mandatory | Verify in a disconnected plant without public services. Stale trust can otherwise yield an unsafe or inconsistent result. | With public access blocked, verify locally and apply agreed rules for expired credentials, unavailable revocation status and stale publisher or TSA trust. |
+| R8 · Proposed mandatory | Distinguish verification from permission to deploy. Operators need controlled development exceptions without weakening production. | Report verified, failed and skipped outcomes separately. An exception is operator-scoped and never suppresses mandatory content-integrity checks. |
+| R9 · Recommended | Verify independently on the device. Central enforcement can reduce device cost but requires trusting the WFM. | In an independently enforcing deployment, the device rejects an unauthorized component even if the WFM approves it. Otherwise disclose reliance on the WFM. |
+| R10 · Recommended | Cover developer images at runtime. External images and runtime-controlled pulls may prevent universal enforcement. | Check the image actually used when supported; report an exception or lack of runtime enforcement separately from successful component verification. |
+
+**Selection rule.** An unmet mandatory outcome blocks qualification. An unverified one remains open, not a pass or evidence of impossibility. Compare recommended outcomes, integration costs and maintenance risk only after assessing the mandatory ones. [Optional opportunities](#optional-scenarios) cannot offset a failed requirement. The priorities above assess the choice of technology; the normative verbs in each draft govern that draft's implementation.
+
+**Choices that need independent justification.** A common cryptographic floor is necessary for R2; requiring RSA-PSS in addition to P-256 needs evidence of publishers that cannot use P-256. R1 requires scoped authorization, not a particular DN or URI SAN. R7 requires a decision about historical signatures, not necessarily a timestamp on every release. R3 can use direct signatures or verified digest chains. Neither the number of supported envelope formats nor the availability of a particular policy-file syntax earns credit by itself.
+
+## Coverage and gap closure
+
+The comparison distinguishes a **specified** behavior (a published rule), a **tool capability** (documented in the pinned implementation), and **integration** (work for Margo or the deployment). None means that the end-to-end outcome has been demonstrated. PR #100 references Notary Project v1.1.0; the implementation examples below use Notation v1.3.2. The alternative references Cosign v3.0.4. Neither choice requires a device to run a CLI.
+
+| Outcome | Notary Project / Notation: available behavior → remaining work | Cosign / Sigstore: available behavior → remaining work |
+|---|---|---|
+| R1 · Publisher and content | Signed descriptor and DN policy specified → constrain accepted identities and test two publishers under one CA. | Signed digest supported → bind the approved CA and publisher SAN to repository scope; check private certificates without a Sigstore issuer extension. |
+| R2 · Interoperability | Existing envelope and policy specifications → resolve differences between the PR guide and upstream rules; test both required envelopes and algorithms. | Bundle and statement formats available → publish exact policy decisions and vectors for the chosen subset; verify that independent implementations agree. |
+| R3 · Artifact tiers | Direct signatures specified → identify the evidence required per tier. Add chain traversal if inherited coverage is wanted. | Direct signatures supported → implement the proposed parent-to-child digest and authorization checks; these are not automatic Cosign behavior. |
+| R4, R9 · Enforcement | Integrate Notation verification results with WFM authorization and device digest handoff; add independent checking where required. | Integrate bundle verification with the same handoff and device checks; prevent a failed or skipped ancestor from authorizing descendants. |
+| R5 · Replication | Discover Notary referrers → configure copy and mirror policy and test missing signatures. | Discover bundle referrers → configure the same copy and authorization controls; test native discovery and fallback. |
+| R6 · Infrastructure | Named trust stores and policy template → provision and rotate approved material outside workload management. | Local trust inputs → specify the publisher onboarding contract and provision CA, intermediates and TSA trust independently of workloads. |
+| R7 · Disconnected verification | Timestamp and revocation rules specified → choose disconnected evidence sources and reconcile unavailable-status behavior with site policy. | Private signing and timestamp options available → validate their combination offline and define missing revocation, freshness and historical acceptance rules. |
+| R8 · Operator exceptions | Policy levels available → map the desired deployment actions explicitly; Notary `audit` is not Margo `audit`. | Three modes proposed → implement mode selection, conflict handling, reporting and separation from content-integrity checks. |
+| R10 · Images | Integrate the runtime or admission mechanism that sees the actual image digest. | Same integration; a signed package or chart cannot substitute for checking an unpinned image. |
+
+The following sections explain these assessments and link to the relevant specifications and implementation evidence.
 
 Consider a publisher shipping a pump-monitoring application to a plant. Its Application Package references a Helm chart or Compose component, which in turn selects an image. The operator mirrors these artifacts into a disconnected registry and uses a Workload Fleet Manager (WFM) to deploy them. What can each proposal tell the operator about the software that will run?
 
@@ -80,8 +117,55 @@ The **target digest** is a separate choice. The Cosign draft requires `sha256` s
 
 **Decision:** Is support for existing RSA-PSS publisher infrastructure mandatory, or is one common signature algorithm sufficient? That decision should precede any claim of equivalent coverage. A different envelope format alone is not a missing security capability.
 
+## Effort and risk
+
+These are **planning estimates, not measurements or working-group commitments**. They cover a proposal amendment and a comparative prototype, not production rollout. Assume one engineer using AI for drafting, integration and test generation, with a working registry and mirror, private CA, TSA, a device test harness and access to both toolchains. Ranges are active engineer-days. The low end assumes existing libraries fit; the high end allows for policy adapters and test-fixture rework. Count shared work once, not once per candidate.
+
+| One-time work | Shared | Notary-specific | Cosign-specific | What drives the estimate |
+|---|---:|---:|---:|---|
+| Agree on testable outcomes and document policy differences | 1–2 | 1–2 | 2–4 | Map existing Notary rules versus specifying more decisions for Sigstore evidence. |
+| Demonstrate one private-PKI signing and verification path per candidate | 1–2 | 2–5 | 3–7 | Prepare common certificates and artifacts; configure policy and timestamp validation, adding identity checks if needed. |
+| Exercise disconnected verification, mirroring and failures | 3–5 | 2–5 | 2–5 | Build shared fixtures; check each tool's discovery, offline configuration and handling of unavailable evidence. |
+| Demonstrate digest handoff and measure verifier cost | 2–4 | 1–2 | 1–2 | Use one deployment harness and instrument each verifier on the same device. |
+
+The estimates exclude new PKI services, production runtime integration, implementing a second verifier, and independent security review. If inherited coverage is selected, budget a further **3–7 shared engineer-days** for a prototype with a pinned component and image, regardless of signature format. Working-group agreement, infrastructure access and vendor participation can dominate elapsed time. Re-estimate after the first successful offline run; the ranges are not evidence that either tool is cheaper overall.
+
+| Risk | Likelihood / impact (provisional) | Mitigation and recurring responsibility |
+|---|---|---|
+| Notary policy levels or timestamp defaults differ from intended deployment behavior | Medium / high | Pin the policy subset and test discrepancies in §§3–5. Recheck policy and plugin behavior on upgrades. |
+| Cosign implementations disagree about enterprise identity or offline acceptance | Medium / high | Publish explicit decision rules and negative vectors. Maintain them alongside changes in bundle and verifier libraries. |
+| Either path loses evidence during replication or deploys a different digest | Medium / high | Test actual mirror and runtime combinations, retain required referrers, and rerun handoff tests after registry or runtime changes. |
+| Either path uses stale trust or blocks legitimate isolated deployments | Medium / high | Assign responsibility for trust refresh and recovery. Exercise revocation, rollover, unavailable status and policy rollback against the plant's update schedule. |
+| Either verifier exceeds target device limits | Unknown / high for independent device enforcement | Measure memory, CPU, storage and network use on representative devices before setting limits. Repeat after dependency upgrades. |
+
+These ratings express design concerns, not incident frequencies. The [upstream activity snapshot](cosign.md#upstream-project-activity) warrants asking about release support and maintenance capacity; it does not measure response to security issues or establish abandonment.
+
+## Optional scenarios
+
+These examples describe opportunities for particular users, not points toward mandatory coverage. An ecosystem feature is not automatically enabled by the Margo profile, and an easier integration is not an exclusive capability.
+
+| Who benefits and why | Starting point | Additional work or constraint |
+|---|---|---|
+| A plant wants to retire a release on a fixed date even if its signer remains trusted. | [Notation supports signed expiry](https://github.com/notaryproject/notation/blob/v1.3.2/cmd/notation/sign.go#L79-L95). | Agree on trusted time and emergency rollback. The Cosign draft would need an equivalent signed claim and enforcement rule. |
+| An operator already manages Notation trust policies and signing-service plugins. | [Notation's verifier](https://github.com/notaryproject/notation/blob/v1.3.2/cmd/notation/verify.go#L235-L249) can reuse that infrastructure. | Check scope, plugin availability and offline behavior. Existing policies may not implement Margo's desired exceptions. |
+| A publisher wants to attach build provenance, an SBOM or a vulnerability statement to a release. | [Cosign attestations](https://github.com/sigstore/cosign/blob/v3.0.4/doc/cosign_attest.md) support these additional statements. | Define acceptable predicates, issuers and retention. Such evidence supplements rather than replaces the baseline signature. |
+| A CI team wants short-lived, identity-based signing instead of a long-lived signing key. | [Cosign's keyless workflow](https://github.com/sigstore/cosign/blob/v3.0.4/doc/cosign_sign.md) can use an identity provider and signing services. | Confirm service reachability at signing, identity policy and carried evidence. A keyless-only signature does not replace the proposed baseline. |
+| A plant restores a release years later or audits who approved it. | Both can retain digest-bound evidence and separate publisher and operator approvals. | Archive artifacts, signatures, trust-policy versions, decisions and time evidence. Re-evaluate current authorization separately from historical validity; neither establishes legal qualification by itself. |
+
+## Shared validation plan
+
+Use the same application bytes, publisher organization, authorization intent, mirror, device and clock for each run. Issue equivalent credentials where identity fields differ. Agree on expected outcomes before running either tool. Record the tool and library versions, configuration, observed network requests, decision, evidence and any custom code. Distinguish a deliberate profile difference from a failed test or an untested capability.
+
+| Scenario | Expected result or question to settle first |
+|---|---|
+| Authorized package, wrong publisher under the same CA, altered bytes | Accept the first; refuse the other two in enforcing mode. Distinguish bad content from an unauthorized signer. |
+| Mirror with and without evidence; moved tag; overridden image | Verify the authorized copy, detect missing evidence, preserve the approved digest and never report an unverified replacement image as covered. |
+| Disconnected verifier, expired certificate, unavailable revocation status | Test with and without valid signing-time evidence. Agree first on timestamp policy, maximum staleness and treatment of unknown status; record any need for external calls. |
+| Development exception applied to production; workload supplies a new root | Reject unauthorized policy changes. Record verification separately from deployment permission and preserve mandatory digest checks. |
+| Same vectors on independent implementations and a constrained device | Compare acceptance decisions and resource use. Disclose untested paths, including independent device enforcement and runtime image checks. |
+
 ## What would change the choice?
 
-Notary is attractive if adopting an existing policy and verification procedure is the priority. Cosign is attractive if Margo values the Sigstore ecosystem and wants explicit control over inherited coverage, disconnected operation and deployment modes. Those policy choices could also be specified on top of another signature format. The [dated upstream activity comparison](cosign.md#upstream-project-activity) is a maintenance signal, not evidence that either profile is more secure.
+Prefer Notary if its existing decision rules match the agreed outcomes and materially reduce implementation and maintenance work. Prefer Cosign if reusing Sigstore infrastructure and tooling justifies the additional policy work. Inherited coverage, disconnected operation and deployment modes are Margo design choices that could be specified on top of either format. If neither candidate meets an agreed mandatory requirement, address that gap before selecting one.
 
 Before adoption, compare the same publisher, artifacts, operator intent and disconnected registry against both designs. Record where an implementation needs additional policy code, where outcomes differ deliberately, and what each verifier costs on the same device. The [acceptance tests](cosign.md#9-acceptance-tests) describe evidence still needed for the Cosign alternative; this comparison does not claim those tests have passed.
