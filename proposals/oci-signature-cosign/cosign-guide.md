@@ -58,6 +58,25 @@ The signature binds publisher evidence to one OCI root digest. A signed index co
 
 For a verified result, at least one direct signature or inherited path must pass all applicable checks. Distinguish a missing signature, an untrusted signature and unavailable evidence in the report. Record the digest, mode, signature result, deployment decision, policy version and reason separately.
 
+#### Example: one artifact, two signing approaches
+
+A publisher attaches Cosign and Notary signatures to the same Application Package digest. Under the [coexistence rule](cosign.md#coexistence-of-signing-approaches), the operator chooses the eligible approaches independently of the publisher. The table assumes `enforce` mode, intact content and no other deployment restrictions. A check counts only if the verifier supports the approach and validates the complete signature against the applicable policy.
+
+| Successful checks for this digest | Default (Cosign) | Cosign or Notary | Cosign and Notary |
+|---|---|---|---|
+| Both | Allow | Allow | Allow |
+| Cosign only | Allow | Allow | Reject |
+| Notary only | Reject | Allow | Reject |
+| Neither | Reject | Reject | Reject |
+
+Record which approach passed. A Notary-only result can authorize a deployment under an explicit alternative policy, but it does not prove publisher conformance to the Cosign baseline. Two formats do not necessarily imply two independent signers.
+
+#### Example: a Notary-only plant
+
+A plant and its suppliers agree to use Notation. The suppliers keep publishing the required Cosign coverage and add Notary signatures. Other consumers can use Cosign without joining the agreement. The plant can choose a conformant Notary-only verifier if its provider discloses the limitation before adoption and the operator explicitly authorizes Notary for the scope.
+
+Before onboarding a new supplier, check the formats supported by the WFM and any independently verifying devices. If the supplier publishes only the baseline, its package may be conformant but the plant cannot verify it. In `enforce` mode deployment stops until the supplier adds the agreed coverage or the plant adds a compatible verifier and authorizes its use. This is not a reason to switch automatically to `skip`.
+
 ### 3.2 Choosing an enforcement mode during transition and at GA
 
 Consider the same intact but unsigned Application Package in three environments. In production, the default `enforce` mode rejects it. An operator can configure `audit` for an integration device group to run the checks, report `failed`, and allow deployment. For an isolated development device, the operator can explicitly configure `skip` to omit signature checks and report `skipped`. Neither exception makes the package signed or changes the publisher's obligations.
