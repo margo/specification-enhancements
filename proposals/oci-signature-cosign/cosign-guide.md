@@ -1,13 +1,13 @@
-# SUP-03 Implementation Guide: OCI Artifact Signing
+# Implementation Guide: OCI Artifact Signing with Cosign/Sigstore
 
 | | |
 |---|---|
-| Status | Informative (non-normative companion to SUP-03) |
+| Status | Informative companion to the `cosign` proposal |
 | Source | Adapted from the Notary Project guide by Andrii Melashchenko, Belden Inc., in PR #100 |
 
 ## 1. Purpose
 
-This document is an informative companion to [SUP-03: OCI Artifact Signing for Margo](cosign.md). It explains the Cosign/Sigstore workflow, PKI deployment choices, examples of operator policy inputs, and how to test a disconnected deployment. This guide does not define requirements — all normative obligations are in SUP-03.
+This guide accompanies the [Cosign/Sigstore proposal](cosign.md), a separate proposal under consideration alongside [SUP-03 (Notary Project/Notation, PR #100)](https://github.com/margo/specification-enhancements/pull/100). It explains the Cosign/Sigstore workflow, PKI deployment choices, operator policy inputs and disconnected deployment tests. Only the Cosign/Sigstore proposal defines the requirements illustrated here.
 
 ## 2. How Cosign/Sigstore signing works
 
@@ -81,7 +81,7 @@ Before onboarding a new supplier, check the formats supported by the WFM and any
 
 Consider the same intact but unsigned Application Package in three environments. In production, the default `enforce` mode rejects it. An operator can configure `audit` for an integration device group to run the checks, report `failed`, and allow deployment. For an isolated development device, the operator can explicitly configure `skip` to omit signature checks and report `skipped`. Neither exception makes the package signed or changes the publisher's obligations.
 
-Configure these exceptions through operator management, not in the application or Desired State. A development label supplied by the publisher cannot relax production policy. In every mode, keep the digest handoff and mandatory OCI integrity checks: a manifest, index or required layer that fails its expected digest check still blocks deployment. See [SUP-03 §4](cosign.md#signature-enforcement-modes).
+Configure these exceptions through operator management, not in the application or Desired State. A development label supplied by the publisher cannot relax production policy. In every mode, keep the digest handoff and mandatory OCI integrity checks: a manifest, index or required layer that fails its expected digest check still blocks deployment. See [Cosign draft §4](cosign.md#signature-enforcement-modes).
 
 ## 4. PKI deployment models
 
@@ -151,7 +151,7 @@ A publisher signing a chart or Compose component does not vouch for what a mutab
 
 ## 7. References
 
-- [SUP-03](cosign.md) — normative profile and acceptance tests for this draft.
+- [Cosign/Sigstore proposal](cosign.md) — normative profile and acceptance tests for this draft.
 - [Cosign v3.0.4 OCI bundle specification](https://github.com/sigstore/cosign/blob/v3.0.4/specs/BUNDLE_SPEC.md) and [verification options](https://github.com/sigstore/cosign/blob/v3.0.4/pkg/cosign/verify.go#L227-L277).
 - [Sigstore bundle schema](https://github.com/sigstore/protobuf-specs/tree/v0.5.0) and [in-toto Statement v1](https://github.com/in-toto/attestation/blob/v1.1.2/spec/v1/statement.md).
 - [OCI Distribution Specification v1.1.0](https://github.com/opencontainers/distribution-spec/blob/v1.1.0/spec.md#listing-referrers), [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280), and [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161).

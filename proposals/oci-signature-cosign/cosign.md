@@ -1,21 +1,25 @@
-# SUP-03: OCI Artifact Signing for Margo
+# OCI Artifact Signing for Margo with Cosign/Sigstore
 
-| Field | Value |
-|-------|-------|
-| SUP ID | SUP-03 |
-| Title | OCI Artifact Signing for Margo |
-| Status | Draft — Cosign alternative |
-| Category | Cat 2 — Enhancement |
-| Depends on | SUP-00 "The Helm Way" (PR #67, MERGED), SUP-01 "Compose OCI" (PR #68, MERGED) |
-| Anchor feature | margo/specification issue #138 |
+| Field          | Value                                                                         |
+| -------------- | ----------------------------------------------------------------------------- |
+| Short name     | `cosign`                                                                      |
+| Title          | OCI Artifact Signing for Margo with Cosign/Sigstore                           |
+| Status         | Draft — concurrent proposal to SUP-03 (PR #100)                               |
+| Category       | Cat 2 — Enhancement                                                           |
+| Depends on     | SUP-00 "The Helm Way" (PR #67, MERGED), SUP-01 "Compose OCI" (PR #68, MERGED) |
+| Anchor feature | margo/specification issue #138                                                |
 
 ## Owner
 
-The original Notary Project proposal was prepared by @javatask — Andrii Melashchenko, Belden Inc. This draft is a Cosign alternative derived from [PR #100](https://github.com/margo/specification-enhancements/pull/100), not an adopted requirement.
+Silvano Cirujano Cuesta ([@Silvanoc](https://github.com/Silvanoc)), Siemens AG
 
-## Changes from v1.1
+## Relationship to SUP-03
 
-This revision retains SUP-03's artifact scope, detached signatures, phased adoption and operator-controlled trust. It replaces the Notary Project wire format and policy with one constrained Sigstore profile. Reviewers can find the format and cryptographic changes in §§1–3, the verification and trust changes in §§4–5, and the adoption delta in §6.
+This is a separate proposal for the same Margo signing requirements as [SUP-03, the Notary Project/Notation proposal in PR #100](https://github.com/margo/specification-enhancements/pull/100). It is under consideration alongside SUP-03, not a revision of it.
+
+Special thanks to Andrii Melashchenko ([@javatask](https://github.com/javatask), Belden Inc.) for the groundwork he laid in SUP-03. His work on signing responsibilities, phased adoption and operator-controlled trust gave this proposal a clear starting point. The Cosign proposal and its implementation guide build directly on the structure and portions of the text of SUP-03 v1.1 and its companion guide.
+
+Both proposals use detached signatures, phased adoption and operator-controlled trust. This proposal defines a Cosign/Sigstore profile instead of adopting the Notary Project signature format and policy.
 
 ## Summary
 
@@ -37,14 +41,14 @@ This SUP addresses the following features from the TWG Feature Backlog:
 
 The [technology-neutral requirements](cosign-comparison.md#technology-neutral-requirements) separate the backlog outcomes from proposed industrial constraints and optional capabilities. The priorities are for working-group review, not additional conformance rules. A mandatory signing **strategy** for a tier does not mean every artifact in that tier needs a separate signature.
 
-| Outcome to assess for either proposal | Where this draft addresses it |
-|---|---|
-| R1–R2: Authenticate the authorized publisher and the selected content across vendors | §§3–5 Signed binding, identity and trust; §9 independent verification |
-| R3: Define coverage for packages, Helm/Compose components and container images | §§2 and 7 Direct and inherited coverage, image and runtime limits |
-| R4: Explain how the WFM and device verify and deploy the same artifact | §§4 and 6 Verification, digest handoff and actor obligations |
-| R5: Preserve verifiability after replication to a local registry | §§4–5 Discovery, mirror authorization and evidence transfer; §9 mirror tests |
-| R6: Identify infrastructure and operator responsibilities | §5 Signing material, local trust, timestamping and provisioning boundary |
-| R7–R8: Support disconnected operation and explicit deployment decisions | §§4–5 Enforcement, reporting and trust freshness; offline lifecycle decisions remain open |
+| Outcome to assess for either proposal                                                | Where this draft addresses it                                                             |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| R1–R2: Authenticate the authorized publisher and the selected content across vendors | §§3–5 Signed binding, identity and trust; §9 independent verification                     |
+| R3: Define coverage for packages, Helm/Compose components and container images       | §§2 and 7 Direct and inherited coverage, image and runtime limits                         |
+| R4: Explain how the WFM and device verify and deploy the same artifact               | §§4 and 6 Verification, digest handoff and actor obligations                              |
+| R5: Preserve verifiability after replication to a local registry                     | §§4–5 Discovery, mirror authorization and evidence transfer; §9 mirror tests              |
+| R6: Identify infrastructure and operator responsibilities                            | §5 Signing material, local trust, timestamping and provisioning boundary                  |
+| R7–R8: Support disconnected operation and explicit deployment decisions              | §§4–5 Enforcement, reporting and trust freshness; offline lifecycle decisions remain open |
 
 **Scope boundary:** Publisher signing material and trust policy are provisioned over an operator / device-management channel distinct from the Margo Management Interface. The device-management protocol and signing of Desired State itself are outside this SUP.
 
@@ -60,24 +64,24 @@ The [upstream activity snapshot](#upstream-project-activity) raises a long-term 
 
 ### 1. Normative references
 
-| Specification | Reference |
-|---|---|
-| OCI Image Specification | [v1.1.0](https://github.com/opencontainers/image-spec/tree/v1.1.0) |
-| OCI Distribution Specification | [v1.1.0](https://github.com/opencontainers/distribution-spec/blob/v1.1.0/spec.md#listing-referrers) |
-| Sigstore bundle schema | [Sigstore protobuf specifications v0.5.0](https://github.com/sigstore/protobuf-specs/tree/v0.5.0) |
-| OCI bundle attachment | [Cosign v3.0.4 OCI bundle specification](https://github.com/sigstore/cosign/blob/v3.0.4/specs/BUNDLE_SPEC.md) |
-| in-toto Statement | [Statement v1](https://github.com/in-toto/attestation/blob/v1.1.2/spec/v1/statement.md) |
-| Internet X.509 PKI certificate and CRL profile | [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280) |
-| Internet X.509 PKI time-stamp protocol | [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161) |
+| Specification                                  | Reference                                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| OCI Image Specification                        | [v1.1.0](https://github.com/opencontainers/image-spec/tree/v1.1.0)                                            |
+| OCI Distribution Specification                 | [v1.1.0](https://github.com/opencontainers/distribution-spec/blob/v1.1.0/spec.md#listing-referrers)           |
+| Sigstore bundle schema                         | [Sigstore protobuf specifications v0.5.0](https://github.com/sigstore/protobuf-specs/tree/v0.5.0)             |
+| OCI bundle attachment                          | [Cosign v3.0.4 OCI bundle specification](https://github.com/sigstore/cosign/blob/v3.0.4/specs/BUNDLE_SPEC.md) |
+| in-toto Statement                              | [Statement v1](https://github.com/in-toto/attestation/blob/v1.1.2/spec/v1/statement.md)                       |
+| Internet X.509 PKI certificate and CRL profile | [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280)                                                            |
+| Internet X.509 PKI time-stamp protocol         | [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161)                                                            |
 
 ### 2. Signing obligations
 
-| Layer | Artifact | Signer | GA requirement |
-|---|---|---|---|
-| 3 — Application | Application Package manifest | Application Developer | **MUST** sign directly |
-| 2 — Deployment | Compose Archive OCI manifest or index | Application Developer | **MUST** be covered by a signature |
-| 2 — Deployment | Helm Chart OCI manifest or index for Kubernetes | Application Developer | **MUST** be covered by a signature |
-| 1 — Container image | Container images published by the developer | Application Developer | **SHOULD** be covered by a signature |
+| Layer               | Artifact                                        | Signer                | GA requirement                       |
+| ------------------- | ----------------------------------------------- | --------------------- | ------------------------------------ |
+| 3 — Application     | Application Package manifest                    | Application Developer | **MUST** sign directly               |
+| 2 — Deployment      | Compose Archive OCI manifest or index           | Application Developer | **MUST** be covered by a signature   |
+| 2 — Deployment      | Helm Chart OCI manifest or index for Kubernetes | Application Developer | **MUST** be covered by a signature   |
+| 1 — Container image | Container images published by the developer     | Application Developer | **SHOULD** be covered by a signature |
 
 #### Coverage by a signed upper layer
 
@@ -120,11 +124,11 @@ Cosign v3.0.4 is the initial implementation reference: [signed statement constru
 
 Operators can select a signature enforcement mode independently of the specification release stage. The same modes apply during transition and at GA. The environments below are examples, not automatic exceptions.
 
-| Mode | Signature verification | Effect on deployment | Typical use |
-|---|---|---|---|
-| `enforce` (default) | Perform all applicable signature checks. | Deny authorization or abort deployment if required coverage cannot be verified. | Production |
-| `audit` | Perform the same checks as `enforce`. | Report any failure but do not block deployment on that failure alone. | Integration, testing, migration |
-| `skip` | Do not perform signature checks. | Allow deployment as far as signature policy is concerned and report verification as skipped. | Development, laboratory |
+| Mode                | Signature verification                   | Effect on deployment                                                                         | Typical use                     |
+| ------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------- |
+| `enforce` (default) | Perform all applicable signature checks. | Deny authorization or abort deployment if required coverage cannot be verified.              | Production                      |
+| `audit`             | Perform the same checks as `enforce`.    | Report any failure but do not block deployment on that failure alone.                        | Integration, testing, migration |
+| `skip`              | Do not perform signature checks.         | Allow deployment as far as signature policy is concerned and report verification as skipped. | Development, laboratory         |
 
 The default **MUST** be `enforce`. Only an authorized operator **MAY** explicitly configure `audit` or `skip`, scoped to repositories, devices, device groups, deployment environments, or a combination of these. If no unambiguous, authorized mode applies, the verifier **MUST** use `enforce`. Verifiers **MUST NOT** allow an application publisher or workload payload, including Desired State, to select or relax the mode. Scope membership must come from operator-controlled policy, not a workload's assertion that it is for development.
 
@@ -154,13 +158,13 @@ The signer needs access to its signing key and a TSA at signing time; these may 
 
 ### 6. Conformance actors and obligations
 
-| Actor | Obligation | Transition | GA specification release |
-|---|---|---|---|
-| Application Developer | Sign the Application Package directly and provide direct or inherited signature coverage for publisher-distributed Helm and Compose OCI components (§2). | **SHOULD** | **MUST** |
-| Application Developer | Provide direct or inherited signature coverage for container images directly published by the application publisher (§2). | **SHOULD** | **SHOULD** |
-| Verifier provider | Declare supported approaches and interoperability scope, including any subecosystem limitation (§2). | **MUST** | **MUST** |
-| WFM | Implement signature verification and apply the §4 modes before authorizing deployment. | **SHOULD** | **MUST** |
-| WFM Client | Independently implement and apply §4 to artifacts it fetches or deploys, before using them. | **MAY** | **SHOULD** |
+| Actor                 | Obligation                                                                                                                                               | Transition | GA specification release |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------ |
+| Application Developer | Sign the Application Package directly and provide direct or inherited signature coverage for publisher-distributed Helm and Compose OCI components (§2). | **SHOULD** | **MUST**                 |
+| Application Developer | Provide direct or inherited signature coverage for container images directly published by the application publisher (§2).                                | **SHOULD** | **SHOULD**               |
+| Verifier provider     | Declare supported approaches and interoperability scope, including any subecosystem limitation (§2).                                                     | **MUST**   | **MUST**                 |
+| WFM                   | Implement signature verification and apply the §4 modes before authorizing deployment.                                                                   | **SHOULD** | **MUST**                 |
+| WFM Client            | Independently implement and apply §4 to artifacts it fetches or deploys, before using them.                                                              | **MAY**    | **SHOULD**               |
 
 At GA, the WFM **MUST** support all three modes regardless of its declared verifier scope. Mandatory implementation does not mean mandatory enforcement in every environment. An operator's decision to allow deployment in `audit` or `skip` does not waive the publisher's signing obligations in §2 or make an uncovered artifact conformant. It does not turn the recommendation to cover publisher images into a universal image-signing mandate.
 
@@ -199,14 +203,14 @@ The comparison is against the [requirements and rationale in PR #100](https://gi
 
 See the [technology selection assessment](cosign-comparison.md) for the requirements, evidence and gaps, [effort and risk estimates](cosign-comparison.md#effort-and-risk), [optional scenarios](cosign-comparison.md#optional-scenarios) and [shared validation plan](cosign-comparison.md#shared-validation-plan).
 
-| PR #100 requirement or selection argument | Cosign/Sigstore proposal and remaining differences |
-|---|---|
-| OCI-native signing for Margo artifacts, including registry replication | §§2–4 cover the same artifact tiers with detached Sigstore bundles bound to the target digest. §5 requires a mirror to preserve both the target and discoverable signature evidence; preserving the digest alone is not enough. |
-| A common verification workflow and conformance obligations for WFM and WFM Client | §§4 and 6 define verification, failure outcomes and phased actor obligations, and require the verified digest to be carried through to deployment. As in PR #100, GA independent client verification is recommended rather than mandatory; central enforcement therefore trusts the WFM. |
-| Configurable trust policy and publisher signing material | §5 covers repository-scoped publisher authorization, operator-approved private CA and TSA trust, and out-of-band provisioning. The draft uses an exact URI SAN instead of Notary's X.509 subject-DN matching. §4 defines Margo's own `enforce`, `audit` and `skip` modes; their behavior is not defined by Notary's similarly named levels or policy-file format. |
-| Enterprise PKI and operation without public internet access | §§3 and 5 propose managed-key signing with a private CA, carried timestamp evidence and locally provisioned trust. Public Fulcio, Rekor and certificate-transparency evidence are not required in this profile. PR #100's objection to public-keyless Cosign does not rule out this mode. A TSA must be reachable when obtaining a timestamp; offline revocation and trust freshness still need defined decision rules. |
-| Certificate expiry and trusted signing time | Both approaches can validate RFC 3161 evidence. PR #100's strict baseline accepts an otherwise valid signature while the signing certificate is current and requires usable timestamp evidence after expiry. This draft requires a timestamp on every baseline signature, which adds a signing-time dependency. That is a profile choice, not a Cosign limitation. |
-| A common cryptographic baseline aligned with MIAF | Both proposals specify a mandatory baseline. PR #100 requires P-256/SHA-256 and RSA-PSS/SHA-256 with an RSA modulus of at least 3072 bits; this draft requires P-256/SHA-256 only. If RSA-PSS support is a Margo requirement, this is a gap. DSSE instead of COSE/JWS is a wire-format difference, not a feature gap by itself. |
+| PR #100 requirement or selection argument                                         | Cosign/Sigstore proposal and remaining differences                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OCI-native signing for Margo artifacts, including registry replication            | §§2–4 cover the same artifact tiers with detached Sigstore bundles bound to the target digest. §5 requires a mirror to preserve both the target and discoverable signature evidence; preserving the digest alone is not enough.                                                                                                                                                                                         |
+| A common verification workflow and conformance obligations for WFM and WFM Client | §§4 and 6 define verification, failure outcomes and phased actor obligations, and require the verified digest to be carried through to deployment. As in PR #100, GA independent client verification is recommended rather than mandatory; central enforcement therefore trusts the WFM.                                                                                                                                |
+| Configurable trust policy and publisher signing material                          | §5 covers repository-scoped publisher authorization, operator-approved private CA and TSA trust, and out-of-band provisioning. The draft uses an exact URI SAN instead of Notary's X.509 subject-DN matching. §4 defines Margo's own `enforce`, `audit` and `skip` modes; their behavior is not defined by Notary's similarly named levels or policy-file format.                                                       |
+| Enterprise PKI and operation without public internet access                       | §§3 and 5 propose managed-key signing with a private CA, carried timestamp evidence and locally provisioned trust. Public Fulcio, Rekor and certificate-transparency evidence are not required in this profile. PR #100's objection to public-keyless Cosign does not rule out this mode. A TSA must be reachable when obtaining a timestamp; offline revocation and trust freshness still need defined decision rules. |
+| Certificate expiry and trusted signing time                                       | Both approaches can validate RFC 3161 evidence. PR #100's strict baseline accepts an otherwise valid signature while the signing certificate is current and requires usable timestamp evidence after expiry. This draft requires a timestamp on every baseline signature, which adds a signing-time dependency. That is a profile choice, not a Cosign limitation.                                                      |
+| A common cryptographic baseline aligned with MIAF                                 | Both proposals specify a mandatory baseline. PR #100 requires P-256/SHA-256 and RSA-PSS/SHA-256 with an RSA modulus of at least 3072 bits; this draft requires P-256/SHA-256 only. If RSA-PSS support is a Margo requirement, this is a gap. DSSE instead of COSE/JWS is a wire-format difference, not a feature gap by itself.                                                                                         |
 
 **Con of Cosign/Sigstore: Margo must define and maintain the verification policy.** The Sigstore bundle format defines how signature evidence is packaged, not which evidence Margo verifiers must accept or reject. PR #100 adopts Notary Project's trust policy and verification workflow by reference; the Cosign alternative must specify those decisions on top of the bundle format, including publisher authorization, timestamp handling, and offline trust and revocation behavior. This adds specification, implementation, and conformance-testing work for Margo and creates a risk that verifiers make different decisions if the rules are underspecified.
 
@@ -218,11 +222,11 @@ Margo can reduce that work by reusing selected [Notary Project v1.1.0 policy rul
 
 GitHub snapshot collected on 2026-12-08 UTC. The 30-day window is 2026-11-08 through 2026-12-07; the 365-day window is 2025-12-08 through 2026-12-07. Commit counts use the default branch. Issue counts exclude pull requests; open issues are a point-in-time count, and closed issues are counted by closure date. Releases are the latest non-prerelease GitHub releases, not necessarily the versions pinned by this proposal.
 
-| Repository | Latest release | Last default-branch commit (through Dec 7) | Commits (30d / 365d) | Open issues | Issues closed (30d / 365d) |
-|---|---|---|---:|---:|---:|
-| [Notary Project specifications](https://github.com/notaryproject/specifications) | [v1.1.0](https://github.com/notaryproject/specifications/releases/tag/v1.1.0), 2024-08-29 | [`d4b62b9`](https://github.com/notaryproject/specifications/commit/d4b62b949228911bd5e62da4f5f8dd38682d293a), 2025-05-20 | 0 / 0 | 14 | 0 / 0 |
-| [Notation CLI](https://github.com/notaryproject/notation) | [v1.3.2](https://github.com/notaryproject/notation/releases/tag/v1.3.2), 2025-04-27 | [`9ba75db`](https://github.com/notaryproject/notation/commit/9ba75db55de47e084cc969d4d92fc7f38ce4d37a), 2026-10-19 | 0 / 7 | 55 | 0 / 10 |
-| [Cosign](https://github.com/sigstore/cosign) | [v3.1.6](https://github.com/sigstore/cosign/releases/tag/v3.1.6), 2026-11-25 | [`7e6aad1`](https://github.com/sigstore/cosign/commit/7e6aad1e14b144a49e5613f22515160aaa8275bd), 2026-12-07 | 49 / 351 | 124 | 4 / 263 |
+| Repository                                                                       | Latest release                                                                            | Last default-branch commit (through Dec 7)                                                                               | Commits (30d / 365d) | Open issues | Issues closed (30d / 365d) |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------: | ----------: | -------------------------: |
+| [Notary Project specifications](https://github.com/notaryproject/specifications) | [v1.1.0](https://github.com/notaryproject/specifications/releases/tag/v1.1.0), 2024-08-29 | [`d4b62b9`](https://github.com/notaryproject/specifications/commit/d4b62b949228911bd5e62da4f5f8dd38682d293a), 2025-05-20 |                0 / 0 |          14 |                      0 / 0 |
+| [Notation CLI](https://github.com/notaryproject/notation)                        | [v1.3.2](https://github.com/notaryproject/notation/releases/tag/v1.3.2), 2025-04-27       | [`9ba75db`](https://github.com/notaryproject/notation/commit/9ba75db55de47e084cc969d4d92fc7f38ce4d37a), 2026-10-19       |                0 / 7 |          55 |                     0 / 10 |
+| [Cosign](https://github.com/sigstore/cosign)                                     | [v3.1.6](https://github.com/sigstore/cosign/releases/tag/v3.1.6), 2026-11-25              | [`7e6aad1`](https://github.com/sigstore/cosign/commit/7e6aad1e14b144a49e5613f22515160aaa8275bd), 2026-12-07              |             49 / 351 |         124 |                    4 / 263 |
 
 Cosign shows more recent releases and more default-branch and issue-closing activity in these windows. That is one maintenance signal, not proof of better security or interoperability. A stable specification is not directly comparable to a CLI, and these counts do not cover related repositories or establish that a project is abandoned. Assess release support, vulnerability response and profile fit separately.
 
@@ -234,5 +238,5 @@ Cosign shows more recent releases and more default-branch and issue-closing acti
 
 ## Companion documents
 
-- [SUP-03 Implementation Guide](cosign-guide.md) — Non-normative guidance with worked examples.
-- [SUP-03 comparison with PR #100](cosign-comparison.md) — Informative comparison of the Cosign and Notary proposals by requirement.
+- [Cosign/Sigstore implementation guide](cosign-guide.md) — Non-normative guidance with worked examples.
+- [Comparison with SUP-03 (PR #100)](cosign-comparison.md) — Informative comparison of the Cosign and Notary proposals by requirement.

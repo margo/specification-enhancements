@@ -1,4 +1,6 @@
-# SUP-03: Cosign/Sigstore compared with Notary Project/Notation
+# Cosign/Sigstore compared with SUP-03 (Notary Project/Notation)
+
+The `cosign` proposal and SUP-03 (Notary Project/Notation, PR #100) are concurrent proposals for the same Margo signing requirements.
 
 This is an informative companion to [the Cosign proposal](cosign.md). It compares the six points in its [summary table](cosign.md#comparison-with-the-notary-project--notation-proposal) with [PR #100, revision 91ed410](https://github.com/javatask/specification-enhancements/blob/91ed4104dd6ad3e5c15a439010986eb47befebaf/proposals/oci-signature/sup-03-oci-signature.md) and its [original implementation guide](https://github.com/javatask/specification-enhancements/blob/91ed4104dd6ad3e5c15a439010986eb47befebaf/proposals/oci-signature/sup-03-oci-signature-guide.md). It compares proposed behavior, not measured results or adopted Margo requirements.
 
@@ -146,7 +148,7 @@ These examples describe opportunities for particular users, not points toward ma
 
 | Who benefits and why | Starting point | Additional work or constraint |
 |---|---|---|
-| A publisher serves both Notation and Cosign consumers or migrates between ecosystems. | Both formats can coexist as detached referrers to the same digest. [SUP-03 §2](cosign.md#coexistence-of-signing-approaches) retains one common publishing baseline. | Mirror the evidence needed by each consumer. An operator may authorize either approach or require both; [the decision table](cosign-guide.md#example-one-artifact-two-signing-approaches) shows when deployment is allowed. |
+| A publisher serves both Notation and Cosign consumers or migrates between ecosystems. | Both formats can coexist as detached referrers to the same digest. [Cosign draft §2](cosign.md#coexistence-of-signing-approaches) retains one common publishing baseline. | Mirror the evidence needed by each consumer. An operator may authorize either approach or require both; [the decision table](cosign-guide.md#example-one-artifact-two-signing-approaches) shows when deployment is allowed. |
 | A plant standardizes on one alternative verifier under a supplier agreement. | The Cosign draft permits [declared subecosystem verifiers](cosign-guide.md#example-a-notary-only-plant). This is a Margo conformance choice, not a capability exclusive to either tool. | Suppliers still provide baseline coverage. The plant can avoid implementing a second format, but loses access in enforcing mode to baseline-only releases until a compatible verification path is available. |
 | A plant wants to retire a release on a fixed date even if its signer remains trusted. | [Notation supports signed expiry](https://github.com/notaryproject/notation/blob/v1.3.2/cmd/notation/sign.go#L79-L95). | Agree on trusted time and emergency rollback. The Cosign draft would need an equivalent signed claim and enforcement rule. |
 | An operator already manages Notation trust policies and signing-service plugins. | [Notation's verifier](https://github.com/notaryproject/notation/blob/v1.3.2/cmd/notation/verify.go#L235-L249) can reuse that infrastructure. | Check scope, plugin availability and offline behavior. Existing policies may not implement Margo's desired exceptions. |
