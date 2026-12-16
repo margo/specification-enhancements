@@ -63,6 +63,7 @@ The SUP has been approved and the SUP group is working on updating the specifica
 |@jjaswanson4 | Proposal - Overhaul Kubernetes Clusters as Managed Endpoints | P2 | [PR](https://github.com/margo/specification-enhancements/pull/97) |
 |@phil-abb | Use Device-Specific Parameters for OTEL configuration instead of environment variables | P2 | [PR](https://github.com/margo/specification-enhancements/pull/110) |
 |@phil-abb | Add parameter schema support for lists and dictionaries to application description | P2 | [PR](https://github.com/margo/specification-enhancements/pull/115) |
+|@phil-abb | Remove duplicated application description content from the application deployment manifest | P2 | [PR](https://github.com/margo/specification-enhancements/pull/114#issuecomment-7523318101) |
 |@jjaswanson4 | Move Application Deployment Templating to the WFM | P1 | [PR](https://github.com/margo/specification-enhancements/pull/40) |
 |@pperycz | Support for real-time workloads | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/75) |
 |@singhmj-1 | DeviceCapabilities improvements | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/76) |
@@ -72,7 +73,7 @@ The SUP has been approved and the SUP group is working on updating the specifica
 |@MayTakeUpTo8Hours | Compose deployment profile as a single Compose project | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/103) |
 |@samuel-greising | Native deployment type for OS package and image updates | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/109) |
 |@Beckhoff-PaulH | Registry access through MIAF | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/111) |
-|@phil-abb | Remove duplicated application description content from the application deployment manifest | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/114#issuecomment-7523318101) |
+
 
 
 ## SUP Owner SUP Checklist
