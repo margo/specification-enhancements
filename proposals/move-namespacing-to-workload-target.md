@@ -126,7 +126,7 @@ Helm charts SHOULD use `margo.kubernetes.namespace` when it is supplied through 
 
 Helm charts SHOULD NOT assume that a namespace is hard-coded or universally available. A workload target MAY create a namespace before deployment or create it as part of deployment. A chart that creates and also uses its own namespace can fail on a target that owns and preselects the namespace, so chart authors SHOULD avoid namespace creation and namespace selection that conflicts with the workload target.
 
-This recommendation is normative guidance for application interoperability, while Margo cannot enforce chart implementation. A workload target MUST NOT reject a conforming application solely because an application chart fails due to application-specific namespace behavior when the workload target reports a supported Helm deployment.
+This recommendation is normative guidance for application interoperability, while Margo cannot enforce chart implementation. A workload not following the guidelines may fail to deploy because of restrictions enforced by the workload target around the handling of namespaces.
 
 ### 4. Compose requirements
 
