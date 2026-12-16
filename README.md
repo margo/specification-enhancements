@@ -71,8 +71,7 @@ The SUP has been approved and the SUP group is working on updating the specifica
 |@MayTakeUpTo8Hours | Compose deployment profile as a single Compose project | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/103) |
 |@samuel-greising | Native deployment type for OS package and image updates | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/109) |
 |@Beckhoff-PaulH | Registry access through MIAF | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/111) |
-
-
+|@phil-abb | Move Deployment Isolation and Namespace Control to the Workload Target Handled per Deployment Technology Specification | P1 | [Draft PR](https://github.com/margo/specification-enhancements/pull/117)|
 
 ## SUP Owner SUP Checklist
 
