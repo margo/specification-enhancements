@@ -182,20 +182,20 @@ Because sensitive values are carried in the existing deployment content, the WFM
 | Desired-state YAML and bundle | Sensitive values may be present in plaintext inside the artifact |
 | WFM-to-WFM Client transport | Existing MIAF mTLS with X.509-SVIDs protects the connection |
 | TLS-terminating proxy | The proxy may see plaintext; subsequent hops require operator protection |
-| workload target storage and cache | Downloaded artifacts and runtime state may retain sensitive values |
+| Workload target storage and cache | Downloaded artifacts and runtime state may retain sensitive values |
 | Runtime | Native secret handling is preferred where supported |
 | Deployment status | Sensitive values MUST NOT be included |
 
 #### 10.2 Rotation and revocation
 
-- Replacing a sensitive parameter value changes the deployment content and digest, causing an update through the existing desired-state workflow.
+- Replacing a sensitive parameter value changes the deployment content and digest, causing an update through the existing desired-state workflow. (Upgrade to an existing workload deployment is not yet defined in Margo spec.)
 - Revoking a WFM Client's access prevents further authorized retrieval but does not erase values already delivered.
 - Removing a deployment SHOULD cause cleanup of its runtime-specific secrets, where safe and feasible.
 - Revocation of the underlying credential at its issuer remains an operator/provider responsibility.
 
 #### 10.3 Threats and residual risks
 
-| Threat | Residual risk in this GA1 proposal |
+| Threat | Residual risk in this proposal |
 | --- | --- |
 | Network interception | MIAF mTLS protects the WFM-to-client connection |
 | Access to WFM database or persisted deployment artifact | May expose plaintext values unless storage controls protect them |
@@ -203,7 +203,7 @@ Because sensitive values are carried in the existing deployment content, the WFM
 | Compromised WFM | May expose configured values and all deployment content it can access |
 | Compromised workload target/root access | May expose delivered values and runtime secret material |
 | Logging or support-bundle collection | May expose values if implementation does not follow redaction recommendations |
-| Rotation during disconnection | workload targets may continue using an old value until reconnected and reconciled |
+| Rotation during disconnection | Workload targets may continue using an old value until reconnected and reconciled |
 
 
 ## Breaking Changes
@@ -218,12 +218,12 @@ The proposed field is additive, but compatibility depends on schema and client b
 
 ## Alternatives considered (optional)
 
-| Alternative | Reason not selected for GA1 |
+| Alternative | Reason not selected |
 | --- | --- |
 | Dedicated WFM broker endpoint `GET /api/v1/deployments/{deploymentId}/secrets` | Keeps values out of persisted desired state, but adds an API, authorization and retry behavior, and secret-source resolution responsibilities |
-| `valueFrom.secretRef` in the deployment | Requires common reference semantics and source/provider mapping, not needed for minimal GA1 |
+| `valueFrom.secretRef` in the deployment | Requires common reference semantics and source/provider mapping |
 | Direct WFM Client access to external secret provider | Requires additional identity, authorization, networking, and provider integration on workload targets |
-| workload target-bound encryption of deployment values | Requires separate encryption keys, onboarding, key rotation, and decryption support |
+| Workload target-bound encryption of deployment values | Requires separate encryption keys, onboarding, key rotation, and decryption support |
 | Manual secret provisioning on each workload target | Possible outside Margo, but not an interoperable central deployment configuration flow |
 
 ## Rejection reason
