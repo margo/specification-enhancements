@@ -1,4 +1,4 @@
-# Specification Update Proposal: Delivery of sensitive application parameters through the WFM
+# Specification Update Proposal: Handling sensitive application parameters
 
 ## Owner
 
@@ -6,140 +6,94 @@
 
 ## Summary
 
-An application vendor marks a parameter in the application description as sensitive, for example a
-password, a connection string or a key. The vendor ships no value for it.
+An application vendor can mark an application parameter as sensitive, such as a password, credential-bearing connection string, token, or private key. The optional `sensitive` boolean defaults to `false`. Application vendors SHOULD NOT supply default values for sensitive parameters.
 
-The deployment the WFM assigns to a device names the sensitive parameter but carries no value. When
-the WFM Client installs or updates the deployment, it requests the values from its own WFM, over
-the Management Interface connection it already has. The WFM authenticates the caller with MIAF as
-on every call, and answers only for deployments assigned to the caller.
+The WFM configures sensitive parameter values and delivers them through the existing ApplicationDeployment and desired-state mechanisms, protected in transit by the existing Margo Identity and Authorization Framework (MIAF) mutual TLS connection using X.509-SVIDs. This proposal introduces no separate secrets API, secret reference resolution mechanism, secret-provider integration, or additional device encryption keys.
 
-The WFM acts as the operator for sensitive parameter values. It obtains the values from the
-configured secret source, typically a secrets vault, by that system's own means. The WFM Client
-passes the values to the container runtime's secret mechanism. Values never appear in the desired
-state, in the deployment status or in the WFM's user interface. The WFM acts as a passthrough and
-it does not store secrets obtained from an external source.
-
-
+The `sensitive` marker informs WFM and WFM Client implementations that the parameter needs additional care in configuration, display, logging, persistence, and runtime application. MIAF protects the transport, **not** storage of deployment artifacts or values on either side. The storage and runtime implementation remain implementation-specific, subject to the handling recommendations below.
 
 ## Reason for proposal
 
-The current specification lets vendors declare parameters and lets the WFM set their values. It
-defines no way to declare a parameter as sensitive, nor how such a value is protected between
-configuration and use.
+The current specification allows application vendors to declare parameters and WFM operators to configure values, but does not distinguish sensitive parameters from ordinary configuration. Consequently, passwords may be treated like non-sensitive values in configuration interfaces, logs, exports, and deployment artifacts.
 
-- **Plaintext in the desired state.** A sensitive value set today travels in the desired state as
-  plaintext. Desired state is persisted and passed on.
-- **No interoperability.** Without a common mechanism, each WFM and device vendor invents its own
-  handling, or values are configured by hand on each device. The same deployment then succeeds on
-  one conformant device and fails on another.
-- **No central control.** A value typed in on a device has no expiry, cannot be revoked from the
-  WFM and is invisible to the WFM in its operator role.
-- **No direct vault access for devices.** Giving every device direct access to a vault would need a
-  device credential at the vault, network reach from every device, and vault-side trust in Margo
-  identities. 
-- **Alignment with the identity framework.** MIAF `identity-framework.md` already gives the direction:
-  for systems with their own authentication convention, the X.509-SVID serves as the root
-  credential rather than as the wire-level mechanism. This proposal keeps the SVID on the Margo
-  interface and leaves vault authentication to the WFM. The WFM operator configures and integrates
-  the WFM with the vault.
+The SUP introduces minimal, interoperable sensitivity marker over existing desired-state delivery. This simplifies implementation, but leaves residual exposure of values stored in deployment YAML, bundles, WFM persistence, and device caches. These limitations must be explicit.
 
 ## Requirements alignment acknowledgement
 
-**Related Feature(s):**
-[Issue #145 - margo/specification](https://github.com/margo/specification/issues/145)
+**Related Feature(s):** [Issue #145 - margo/specification](https://github.com/margo/specification/issues/145)
 
 | Acceptance criterion | Covered by |
 | --- | --- |
-| Define how application developers can indicate which parameters are supposed to be protected | A `sensitive` marker on parameters in the application description (section 3) |
-| Define how this information is protected during app configuration | WFM rules: values are never displayed, returned on other routes or logged (section 6) |
-| Define how this information is protected in transit via the deployment specification | The desired state carries no value, only a marker and a version (section 4). Values travel on a dedicated route under mTLS with X.509-SVIDs (section 5) |
-| Define how this information is protected in storage within the device | WFM Client rules: runtime secret mechanisms, no values in the deployment status, removal when the deployment is removed (sections 6 and 8) |
-| Only the intended device can access the values | The WFM answers only a caller recognized by MIAF, and only for deployments assigned to it (section 6) |
+| Indicate which parameters require protection | Optional `sensitive` marker in the application description (section 3) |
+| Protect values during application configuration | WFM handling recommendations for masking, access control, logging, and storage (section 5) |
+| Protect values in transit | Existing MIAF mTLS on the Workload Management API (section 4) |
+| Protect values in device storage | WFM Client/runtime handling recommendations (sections 6 and 8); no mandatory cross-runtime encrypted store |
+| Restrict delivery to intended device | Existing MIAF recognition and desired-state assignment authorization (section 4) |
 
-Proposed to be out of scope, to be agreed with the TWG:
+**Limit of coverage:** A sensitivity marker and mTLS alone do not guarantee encryption at rest or prevent privileged users from accessing values. Storage protections in this proposal are recommendations, not an interoperable encrypted-storage protocol.
 
-- **How the WFM integrates with a secrets vault.** It is not an interface between Margo components,
-  and vault products have no common interface.
-- **Licensing and entitlement**, including how a vendor-supplied value such as a license key
-  reaches the WFM in its operator role. This stays between the parties.
-- **Value-level (end-to-end) encryption** of the response body beyond mTLS. It could follow as an
-  extension (section 10.4).
-- **Secrets generated on the device**, such as internal passwords between components of one
-  application.
-- **How a gateway WFM Client passes values to devices behind it.**
-- **Federation between Trust Domains.**
+Proposed to be out of scope:
+
+- How an operator or application vendor provisions a sensitive value into the WFM.
+- Integration with external secret providers, including OpenBao, HashiCorp Vault, Azure Key Vault, AWS Secrets Manager, or other products.
+- A separate WFM-to-device `/secrets` API and `secretRef` lookup semantics.
+- Value-level encryption using device-specific keys beyond existing mTLS.
+- Secrets generated by an application or device after installation.
+- Gateway forwarding of sensitive values to child devices.
+- Federation between trust domains.
 
 ## Technical proposal
 
 ### 1. Scope
 
-This proposal applies to:
-
-- an application description that declares sensitive parameters,
-- a WFM that deploys such applications, and
-- a WFM Client that installs them.
-
-It asks nothing of a secrets vault. No new principal, no new identity profile and no federation are
-introduced, and the X.509-SVID is never presented to a vault.
-
-
+This proposal applies to application descriptions, WFM configuration and desired-state generation, and WFM Clients that install applications. It requires no new MIAF identity profile, secret-provider service, or Management Interface endpoint.
 
 ### 2. Terms
 
-- **sensitive parameter**: a parameter that the application description marks as containing
-  sensitive information.
-- **secret value**: the value of a sensitive parameter for one deployment.
-- **secret source**: the system the WFM obtains a secret value from, for example a secrets vault or
-  a store in the WFM itself.
-- **operator**: the WFM acting in its role of configuring, resolving and delivering sensitive
-  parameter values.
-
-
-The principal is the WFM Client. Where this text says device, it means the Edge Compute Device that
-hosts the WFM Client.
+- **Sensitive parameter:** an application parameter declared with `sensitive: true`.
+- **Sensitive value:** the configured value of that parameter for a deployment.
+- **Application vendor:** the supplier of the application description and component artifacts.
+- **Operator:** the party that configures deployments in the WFM.
+- **WFM Client:** the device-side client retrieving and applying desired state.
 
 ### 3. Application description: marking a sensitive parameter
 
-A parameter definition gains an optional boolean attribute `sensitive`, which defaults to `false`. And it gains a `valueFrom` attribute. The `valueFrom` attribute is used to specify the source of the sensitive parameter value.
+An application parameter definition gains an optional boolean `sensitive` attribute. When omitted, its value is `false`.
 
 ```yaml
 parameters:
   dbPassword:
-    sensitive: true                           # there should be no default value if parameter is marked as sensitive
-
-    valueFrom:
-      secretRef: app-backend/db-password
-
+    sensitive: true
     targets:
-      - pointer: db.existingSecret.password   #  chart value path for helm capable device
-          OR
-      - pointer: db-password                  #  logical secret identifier consumed by the component for compose capable device
+      - pointer: db.password
         components: ["app-backend"]
 
+configuration:
+  sections:
+    - name: Database
+      settings:
+        - parameter: dbPassword
+          name: Database password
+          description: Password used to connect to the database
 ```
 
-> Illustrative. Field names other than `sensitive` must follow the current application description schema.
+> Illustrative. Other fields and the target pointer must conform to the application description schema and the actual component's configuration contract. `db.password` is not a standardized Helm secret path.
 
 Rules:
 
-- A sensitive parameter MUST NOT carry a default value.
-- A WFM MUST treat a sensitive parameter as sensitive for every deployment of the application. The
-  WFM in its operator role cannot remove the marking.
-- The vendor SHOULD build the component so that it reads the value through the runtime's secret
-  mechanism (section 8), for example a Kubernetes Secret referenced by the chart or a Compose secret
-  mounted as a file, rather than through plain configuration values or environment variables.
+- An application vendor **MAY** declare `sensitive: true` for a parameter.
+- An implementation that supports this proposal **MUST** interpret an omitted `sensitive` attribute as `false`.
+- A WFM **MUST NOT** silently downgrade `sensitive: true` to `false`.
+- An application vendor **SHOULD NOT** include an actual sensitive value as a default in the application package.
+- Application vendors **SHOULD** support runtime secret mechanisms, such as a Kubernetes Secret referenced by a Helm chart or a Compose secret mounted as a file, where feasible.
 
-### 4. Desired state: what a deployment carries
 
-In the ApplicationDeployment:
+### 4. Desired state: configured values and existing transport
 
-- A sensitive parameter is listed with `sensitive: true` and MUST NOT carry a value.
-- The deployment carries a `secretsVersion` if it has at least one sensitive parameter.
+The WFM may include the operator-configured value of a sensitive parameter in the ApplicationDeployment using the existing `value` and `targets` structure. The proposed `sensitive` marker is retained alongside the value so that the WFM Client can recognize it.
 
 ```yaml
 spec:
-  secretsVersion: "7"
   parameters:
     dbHost:
       value: db.plant1.local
@@ -148,358 +102,130 @@ spec:
           components: ["app-backend"]
     dbPassword:
       sensitive: true
+      value: "<operator-configured-sensitive-value>"
       targets:
-        - pointer: db.existingSecret.password
+        - pointer: db.password
           components: ["app-backend"]
 ```
 
-> Illustrative. The placement of `secretsVersion` is an open point (section 12).
+> This example illustrates, **not** a recommendation to put a real password into Helm values. How operator configures sensitive value is implementation specific
 
-Additional rules:
+The WFM Client continues to use:
 
-- The desired state MUST NOT contain a secret value, a vault path or any other secret-source
-  detail. The mapping from a parameter to a secret source is held by the WFM.
-- When a secret value of a deployment changes, the WFM MUST change its `secretsVersion`. The state
-  manifest then changes, and the WFM Client requests the values again.
+1. `GET /api/v1/deployments` to retrieve the desired-state manifest.
+2. `GET /api/v1/deployments/{deploymentId}/{digest}` or `GET /api/v1/bundles/{digest}` to retrieve ApplicationDeployment content.
+3. `POST /api/v1/deployments/{deploymentId}/status` to report status, without exposing sensitive values.
 
-### 5. Endpoint: Deployment Secrets
+The existing MIAF mutual TLS connection protects the response in transit. A sensitive value may nevertheless be present in persisted deployment YAML, immutable content-addressed bundles, caches, and device files. Neither `Cache-Control` nor mTLS provides encryption at rest.
 
+No `secretsVersion` change is introduced. Changing a configured value produces new deployment content and a new content digest through the existing desired-state mechanism.
 
-#### Route and HTTP Methods
-
-```https
-GET /api/v1/deployments/{deploymentId}/secrets
-```
-
-`deploymentId` identifies a deployment in the caller's state manifest. The WFM answers with the
-secret values of that deployment only. The WFM Client names no secret source.
-
-Every `200` response is the complete current set of secret values for that deployment.
-
-#### Request Headers
-
-| Header | Description |
-| --- | --- |
-| `Accept` | *(optional)* The client SHOULD request `application/vnd.margo.deployment-secrets.v1+json`. If it is omitted, the WFM defaults to that format |
-
-Authentication is mTLS with X.509-SVIDs, as on every Management Interface route. The response is
-encrypted on that connection. Where the WFM deployment includes a TLS-offloading proxy,
-the body crosses the hop between proxy and WFM; protecting that hop is the WFM operator's task. No
-additional encryption of the body is defined in this version (section 10.4).
-
-#### Response Codes
-
-| Code | Description |
-| --- | --- |
-| `200 OK` | The body is the set of secret values. The response MUST carry `Content-Type: application/vnd.margo.deployment-secrets.v1+json` and `Cache-Control: no-store` |
-| `403 Forbidden` | The request is rejected by the WFM's local policy, for example because the client relationship is retired or the deployment is not assigned to the caller. Problem type `not-authorized` |
-| `404 Not Found` | The deployment is unknown. Problem type `about:blank` |
-| `406 Not Acceptable` | No representation matches the `Accept` header. Problem type `server-cannot-generate-response` |
-| `429 Too Many Requests` | The WFM limits the request rate. The response SHOULD carry `Retry-After`. Problem type `about:blank` |
-| `501 Not Implemented` | The WFM does not offer the route. A WFM that does not offer the route MUST answer `501` rather than `404`, so that the two cases stay distinguishable |
-| `503 Service Unavailable` | The WFM cannot obtain a value from its secret source at the moment. The response SHOULD carry `Retry-After`. Problem type `secret-source-unavailable` (new) |
-
-#### Example Request
-
-```http
-GET /api/v1/deployments/a3e2f5dc-912e-494f-8395-52cf3769bc06/secrets HTTP/1.1
-Host: wfm.example.com
-Accept: application/vnd.margo.deployment-secrets.v1+json
-```
-
-#### Example Response
-
-```http
-HTTP/1.1 200 OK
-Content-Type: application/vnd.margo.deployment-secrets.v1+json
-Cache-Control: no-store
-Date: Fri, 13 Nov 2026 11:00:00 GMT
-
-{
-  "deploymentId": "a3e2f5dc-912e-494f-8395-52cf3769bc06",
-  "secretsVersion": "7",
-  "secrets": [
-    {
-      "parameter": "dbPassword",
-      "value": "example-secret"
-    },
-    {
-      "parameter": "clientCertificate",
-      "value": "LS0tLS1CRUdJTi...",
-      "encoding": "base64"
-    },
-    {
-      "parameter": "cloudToken",
-      "value": "example-token",
-      "expiresAt": "2026-11-13T12:00:00Z"
-    }
-  ]
-}
-```
-
-#### Example Error Response
-
-The WFM cannot reach its secret source:
-
-```http
-HTTP/1.1 503 Service Unavailable
-Content-Type: application/problem+json
-Retry-After: 120
-
-{
-  "type": "https://docs.margo.org/specification/problem-types#secret-source-unavailable",
-  "title": "Secret Source Unavailable",
-  "status": 503,
-  "detail": "The WFM could not obtain the secret values for this deployment from its secret source.",
-  "instance": "/api/v1/deployments/a3e2f5dc-912e-494f-8395-52cf3769bc06/secrets",
-  "retryable": true,
-  "backoffStrategy": "exponential"
-}
-```
-
-The problem type `secret-source-unavailable` is new and needs to be added to the list of problem
-types.
-
-#### Response Body Attributes
-
-| Field | Type | Required? | Description |
-| --- | --- | --- | --- |
-| `deploymentId` | string | Y | The deployment the values belong to |
-| `secretsVersion` | string | Y | The secrets version the values correspond to |
-| `secrets` | array | Y | One entry per sensitive parameter that has a value. An empty array if none applies; it MUST NOT be omitted |
-| `secrets[].parameter` | string | Y | The parameter name as declared in the application description |
-| `secrets[].value` | string | Y | The secret value |
-| `secrets[].encoding` | string | N | `utf-8` (default) or `base64`, for binary values such as keys or certificates |
-| `secrets[].expiresAt` | string | N | RFC 3339 timestamp in UTC, for values the secret source issues with a lifetime. The WFM Client MUST NOT use the value after this instant |
-
-#### Client Validation Rules
-
-- The WFM Client MUST replace the values it holds for the deployment with every `200` response. A
-  value that is no longer in the response MUST NOT be used any more.
-- If `secretsVersion` in the response differs from the version in the desired state it has
-  accepted, the WFM Client MUST request the state manifest again before applying the values.
-- The WFM Client MUST NOT fail on fields it does not know.
-
-#### Sequence Diagram
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as WFM Client
-    participant W as WFM
-    participant S as Secret source (e.g. vault)
-    participant E as Container runtime
-    Note over C,W: existing mTLS connection, X.509-SVIDs on both sides (MIAF)
-    C->>W: GET /api/v1/deployments
-    W-->>C: 200 state manifest (sensitive parameters marked, secretsVersion)
-    Note over C: pull components and images (Registry access through MIAF)
-    C->>W: GET /api/v1/deployments/{deploymentId}/secrets
-    W->>W: recognize the caller, check the deployment is assigned to it
-    W->>S: obtain the values (by the source's own means)
-    S-->>W: values
-    W-->>C: 200 secret values (no-store)
-    C->>E: create runtime secrets, install or update the workload
-    C->>W: deployment status (no values)
-    Note over S,W: later, a value changes at the source
-    W->>W: change secretsVersion of the deployment
-    C->>W: GET /api/v1/deployments (manifest changed)
-    C->>W: GET /api/v1/deployments/{deploymentId}/secrets
-```
-
-If the caller is not accepted, or the deployment is not assigned to it, the WFM answers `403` and
-the WFM Client gets no value.
-
-### 6. Rules
-
-These rules cover the interface: what is exchanged, what the fields mean, and what each side does
-on the interface. How a WFM connects to a secret source is its implementation and the WFM
-operator's policy (section 7).
+### 5. WFM handling
 
 The WFM:
 
-- MUST apply the recognition rules of the WFM Identity Profile to every request.
-- MUST answer only for a deployment that is assigned to the caller in its current desired state.
-- MUST return, with every `200`, the complete set of secret values of that deployment at that
-  moment. It MUST NOT return a partial set; if it cannot obtain a value of a required sensitive
-  parameter, it answers `503`.
-- SHOULD NOT place a deployment into the desired state before a secret source is configured for
-  every required sensitive parameter.
-- MUST NOT display a secret value in its user interface, return it on any other route, write it to
-  logs, or include it in exports or error messages.
-- MUST NOT persist a value it obtained from an external secret source beyond the request. It MAY
-  cache it in memory, but not beyond its `expiresAt`.
+- **MUST** apply existing MIAF recognition and authorization rules when serving desired state.
+- **MUST** preserve `sensitive: true` when producing the corresponding deployment parameter representation.
+- **SHOULD** mask sensitive values in its user interface after entry and restrict who can configure or replace them.
+- **SHOULD** encrypt stored sensitive values and deployment artifacts at rest where supported, and restrict access according to operator policy.
+- **SHOULD NOT** include sensitive values in logs, audit payloads, telemetry, exports, diagnostics, or error messages.
+- **SHOULD** minimize retention of obsolete deployment versions and associated sensitive artifacts, subject to existing audit and content-addressing requirements.
+- **SHOULD** allow an authorized operator to replace or rotate a sensitive value.
+
+
+
+### 6. WFM Client handling
 
 The WFM Client:
 
-- MUST pass secret values only to the runtime's secret mechanism of the components named in the
-  parameter's targets.
-- MUST NOT put a secret value into the deployment status, logs or diagnostic output.
-- SHOULD NOT write a secret value to persistent storage in plaintext. Where the runtime requires a
-  file, it SHOULD use memory-backed or access-restricted storage.
-- MUST remove the secret values and the runtime secrets it created when the deployment is removed.
-- MUST report a failed request in the deployment status, and MUST NOT stop a workload that already
-  runs because of it.
+- **MUST NOT** include sensitive parameter values in deployment status.
+- **SHOULD NOT** log sensitive values or include them in diagnostics or telemetry.
+- **SHOULD** minimize plaintext copies and protect any temporary files or caches with appropriate access restrictions.
+- **SHOULD** use runtime-native secret mechanisms when the component supports them.
+- **SHOULD** remove runtime secrets created exclusively for a deployment when that deployment is removed, unless they remain in use by another deployment.
 
-When the WFM Client requests the values:
+An implementation cannot guarantee that a sensitive value is never stored on the device, because the existing deployment artifacts and some runtime mechanisms may persist it.
 
-- when it installs or updates a deployment that has sensitive parameters;
-- after it has accepted a state manifest in which the `secretsVersion` of a deployment changed;
-- before a value expires that a later start of the workload still needs.
+### 7. Responsibilities and configuration (informative)
 
-It SHOULD NOT request the values otherwise. After a failed request it MUST retry with a growing
-delay, and it MUST honor `Retry-After`.
-
-| Answer | What the WFM Client does |
+| Party | Responsibility |
 | --- | --- |
-| `200` | Replaces the values it holds for the deployment and applies them |
-| `403` | Holds no value from the WFM for the deployment any more. Reports the failure in the deployment status |
-| `404` | Requests the state manifest again; the deployment may have been withdrawn |
-| `501` | The WFM does not offer the route. The deployment cannot be installed; reports the failure |
-| `429`, `503`, `5xx`, no answer | Keeps the values that have not expired and retries with a growing delay |
+| Application vendor | Marks sensitive parameters and documents how components consume their values |
+| Operator | Obtains/configures sensitive values and determines access and storage policy |
+| WFM | Maintains deployment configuration and delivers it through existing desired-state APIs |
+| WFM Client | Applies configured values to the intended component using supported runtime mechanisms |
+| Runtime | Makes values available to the workload in its implementation-specific way |
 
-### 7. How a WFM obtains a value (informative)
-
-This section adds no rule. It says who is responsible for what, so that section 5 can be read in
-its context.
-
-| Party | Responsible for |
-| --- | --- |
-| Application vendor | Marks sensitive parameters, ships no value, and builds components that read values through the runtime's secret mechanism |
-| Secret source operator, for example a vault team | Holds the values and grants the WFM read access to the paths its deployments need |
-| WFM (operator) | Obtains the values, maps each sensitive parameter of a deployment to a secret source, makes sure every required value exists, and answers each WFM Client for its deployments (section 6) |
-| WFM Client | Requests the values, applies them through the runtime and never exposes them (section 6) |
-
-A WFM can come to hold a value in two ways. The WFM Client cannot tell them apart and does not need
-to.
-
-- **Resolved from a secret source.** The WFM holds an identity at a vault and reads the value when
-  the WFM Client requests it. Vault products have no common interface, so a WFM typically uses one
-  adapter per product. The vault stays the system of record. The WFM's vault identity should be
-  read-only and limited to the paths its deployments need.
-- **Stored in the WFM.** The WFM operator stores the value in the WFM. This works without
-  a vault, but the WFM becomes the holder of the value.
-
-In both cases the WFM holds at least one long-lived root credential: its vault identity, or the
-protection of its own store. A compromised WFM can reach what that credential allows
-(section 10.3).
+The method by which an operator obtains a password, certificate, license key, or other sensitive value is outside the scope of this proposal. A WFM implementation may integrate with a secret provider, but such integration is neither required nor standardized.
 
 ### 8. Use with common runtimes (informative)
 
-The application shouldn't care whether the secret comes from:
-
-  - Kubernetes Secret
-  - HashiCorp Vault
-  - OpenBao
-  - Azure Key Vault
-  - AWS Secrets Manager
-  - Local device keystore
-
-The runtime on the device handles that mapping.
-
-Read from public product documentation. None of it was run for this proposal.
-
-| Runtime | How the value reaches the workload | Note |
+| Runtime | Preferred handling | Limitation |
 | --- | --- | --- |
-| Kubernetes / Helm | The WFM Client creates a Kubernetes Secret that the chart references, for example through an `existingSecret` value | Kubernetes Secrets are base64-encoded, not encrypted, unless encryption at rest is configured. Helm stores release values in the cluster, so a secret should not be passed as a plain chart value |
-| Compose | The WFM Client provides the value as a Compose secret, mounted into the container as a file | Environment variables are visible through runtime inspection and should be avoided where the application allows |
+| Kubernetes / K3s / Helm | Create or update a Kubernetes Secret and pass a reference such as `existingSecret` to the chart, if the chart supports it | Kubernetes Secrets are not encrypted merely because their data is base64-encoded; RBAC and encryption at rest matter. Helm release values may be persisted. |
+| Compose | Provide the value as a Compose secret mounted as a file; configure the application to read `/run/secrets/<name>` or an application-supported `*_FILE` variable | `DB_PASSWORD` as a raw environment variable is not the same as a Compose secret and may be exposed through inspection or process environments. |
+
+The application supplier must define meaningful targets for each deployment technology. A WFM Client cannot infer that an arbitrary Helm chart path or Compose environment variable should become a secret mount without a component-specific contract.
 
 ### 9. Disconnected and air-gapped sites (informative)
 
-The device talks only to its WFM. Air-gapped operation is therefore a question of where the WFM and
-its secret source run.
-
-| Situation | Approach |
-| --- | --- |
-| Site-isolated, with an on-premises WFM | Run the secret source at the site as well. The device side is unchanged |
-| WFM reachable, secret source not | The WFM answers `503`. Running workloads continue, and the device retries |
-| Workload restarts while the WFM is unreachable | The runtime secret created earlier remains in place until the deployment is removed or a value expires. Reuse is governed by `expiresAt` |
-| Fully offline device | A value provisioned on the device by other means remains possible but is outside this proposal |
+Because sensitive values are carried in the existing deployment content, the WFM Client can use previously retrieved configuration when the WFM is temporarily unreachable, subject to the runtime's local storage and security behavior. A rotated value cannot reach a disconnected device until it reconnects. Rotation of the deployment configuration does not automatically revoke a credential at its original issuer.
 
 ### 10. Security
 
-#### 10.1 What protects a secret value
+#### 10.1 Protection boundaries
 
-| Where | Protection |
+| Where | Protection / limitation |
 | --- | --- |
-| Application package and registry | No value is part of the package; a sensitive parameter has no default |
-| Configuration in the WFM | Values are never displayed, returned on other routes, logged or exported (section 6) |
-| Desired state | No value and no source detail, only a marker and the secrets version (section 4) |
-| Between WFM Client and WFM | mTLS with X.509-SVIDs under the MIAF TLS requirements, and `Cache-Control: no-store`. A TLS-offloading proxy the WFM operator runs sees the body, and protecting the hop behind it is the WFM operator's task |
-| Who gets a value | The recognition rules of the WFM Identity Profile on every request, the accepted-client policy, and the check that the deployment is assigned to the caller |
-| In the WFM | Values from an external source are not persisted beyond the request (section 6). Protecting the WFM's root credential is the WFM operator's task |
-| On the device | Runtime secret mechanisms only, never in the deployment status, removed with the deployment |
-| Between WFM and secret source | The secret source's own authentication and TLS. This connection is outside MIAF; the X.509-SVID is never presented on it |
+| Application package | Sensitive defaults SHOULD be omitted |
+| WFM configuration | Masking, access restriction, and encryption at rest are recommended; values may be persisted |
+| Desired-state YAML and bundle | Sensitive values may be present in plaintext inside the artifact |
+| WFM-to-WFM Client transport | Existing MIAF mTLS with X.509-SVIDs protects the connection |
+| TLS-terminating proxy | The proxy may see plaintext; subsequent hops require operator protection |
+| Device storage and cache | Downloaded artifacts and runtime state may retain sensitive values |
+| Runtime | Native secret handling is preferred where supported |
+| Deployment status | Sensitive values MUST NOT be included |
 
-#### 10.2 Revocation
+#### 10.2 Rotation and revocation
 
-Revocation follows MIAF:
+- Replacing a sensitive parameter value changes the deployment content and digest, causing an update through the existing desired-state workflow.
+- Revoking a WFM Client's access prevents further authorized retrieval but does not erase values already delivered.
+- Removing a deployment SHOULD cause cleanup of its runtime-specific secrets, where safe and feasible.
+- Revocation of the underlying credential at its issuer remains an operator/provider responsibility.
 
-- Where the WFM lists its clients one by one, removing a client from the accepted-client policy
-  makes its next request fail.
-- A WFM Client whose SVID expired has no mTLS connection and gets no value. Delivery fails closed.
-- Withdrawing a deployment from a device makes further requests for it fail with `403`.
+#### 10.3 Threats and residual risks
 
-Values already delivered stay in the runtime until the deployment is removed. Changing a value at
-the source, together with a new `secretsVersion`, replaces it on the devices that still hold the
-deployment.
+| Threat | Residual risk in this GA1 proposal |
+| --- | --- |
+| Network interception | MIAF mTLS protects the WFM-to-client connection |
+| Access to WFM database or persisted deployment artifact | May expose plaintext values unless storage controls protect them |
+| Access to old content-addressed bundles | May expose previous secret versions retained in caches or archives |
+| Compromised WFM | May expose configured values and all deployment content it can access |
+| Compromised device/root access | May expose delivered values and runtime secret material |
+| Logging or support-bundle collection | May expose values if implementation does not follow redaction recommendations |
+| Rotation during disconnection | Devices may continue using an old value until reconnected and reconciled |
 
-#### 10.3 Threats
-
-| Attacker | Today (plaintext parameter or manual configuration) | With this proposal |
-| --- | --- | --- |
-| A listener on the network | Sees nothing under mTLS | Sees nothing |
-| Whoever reads a persisted or forwarded copy of the desired state | Reads the value | Reads no value |
-| A WFM user without special rights | May see the value in the UI | Sees no value |
-| Root on one device | Reads the values of its deployments | Reads the values of its deployments; this cannot be prevented once a workload uses them |
-| A stolen SVID of a WFM Client | Reaches the desired state, including plaintext values | Reaches the values of that device's deployments until the client is removed from the accepted-client policy |
-| A compromised WFM | Holds every value | Holds the root credential to its secret source and can read what that allows |
-
-#### 10.4 Residual risks
-
-- A secret value is a bearer secret. Whoever obtains it can use it until it is changed at the
-  source.
-- The WFM sees the plaintext of every value it delivers. Value-level encryption to a device-bound
-  key would remove the exposure on a TLS-offloading hop; it is left to a later extension.
-- MIAF requires no hardware binding of the SVID key, so root on a device or a stolen key can
-  request values as long as the client is accepted.
-- A WFM that accepts every client of its namespace, without listing them, cannot withdraw one
-  client.
-- Other local users of the container runtime may be able to read a value passed to it.
-- A device with a wrong clock may drop a value with `expiresAt` too early, or use one that the
-  source no longer accepts.
-
-
-
-### 11. Open points for the TWG
-
-1. The final attribute names in the application description and the ApplicationDeployment, and
-   the placement of `secretsVersion`.
-2. How a WFM learns that a WFM Client supports this route, so that it does not assign a deployment
-   with sensitive parameters to a client that cannot install it.
-3. Whether value-level encryption is a later extension or part of this version.
-4. A maximum size for a value.
-5. How a gateway WFM Client handles values for devices behind it.
 
 ## Breaking Changes
 
-None expected. All changes are additive.
+The proposed field is additive, but compatibility depends on schema and client behavior:
 
-- **Application description.** The `sensitive` attribute is optional and defaults to `false`.
-- **Desired state.** A deployment without sensitive parameters is unchanged. A WFM Client that does
-  not support this proposal cannot install a deployment with sensitive parameters; the WFM
-  therefore needs to know client support (open point 2).
-- **Management Interface.** One new route. A WFM without it answers `501`.
-- **Other systems.** Nothing is asked of a secrets vault. MIAF and the WFM Identity Profile are
-  unchanged.
-
-**Transition note.** A WFM that does not yet understand the `sensitive` attribute treats the
-parameter as an ordinary one and could display or transmit its value in plaintext. Vendors should
-be aware of this during the transition.
+- **Application description:** optional `sensitive` boolean, default `false`.
+- **ApplicationDeployment:** proposed optional `sensitive` field on parameter values; generated models and validators may need updates.
+- **Desired-state API:** no new endpoint or protocol; existing content and digest mechanisms remain in use.
+- **Older implementations:** may ignore the sensitivity marker and handle values as ordinary parameters. Operators should not assume special handling until support is established.
+- **MIAF:** no change to identity profiles or TLS requirements.
 
 ## Alternatives considered (optional)
 
+| Alternative | Reason not selected for GA1 |
+| --- | --- |
+| Dedicated WFM broker endpoint `GET /api/v1/deployments/{deploymentId}/secrets` | Keeps values out of persisted desired state, but adds an API, authorization and retry behavior, and secret-source resolution responsibilities |
+| `valueFrom.secretRef` in the deployment | Requires common reference semantics and source/provider mapping, not needed for minimal GA1 |
+| Direct WFM Client access to external secret provider | Requires additional identity, authorization, networking, and provider integration on devices |
+| Device-bound encryption of deployment values | Requires separate encryption keys, onboarding, key rotation, and decryption support |
+| Manual secret provisioning on each device | Possible outside Margo, but not an interoperable central deployment configuration flow |
 
 ## Rejection reason
 
 Not applicable.
-
