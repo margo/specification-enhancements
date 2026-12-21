@@ -354,6 +354,13 @@ Extending the set of types later:
   preferred one first. A WFM Client uses the first whose type it supports. A WFM that sends an entry
   of another type SHOULD send a `basic` entry for the same registry after it, where it can obtain
   one, since `basic` is the one type every WFM Client supports.
+- An addition that a WFM Client can ignore without acting wrongly, such as a further type or an
+  informative field, stays within `v1`. An addition that a WFM Client has to understand in order to
+  act correctly, for example one that changes from where or under which path it pulls, comes with a
+  new version of the media type and not as a field that an older WFM Client would silently ignore.
+- `basic` is the type every WFM Client supports in `v1`, so that a WFM and a WFM Client always share
+  one. This is tied to the version: a later version of the media type can name another type in its
+  place and keep `basic` as an optional one.
 - A type does not have to carry a secret. One that tells the WFM Client to present an identity of
   its own, for example a JWT-SVID, fits the same object; what MIAF needs for that first is described
   in section 8.
