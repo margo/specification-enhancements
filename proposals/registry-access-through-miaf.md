@@ -695,6 +695,44 @@ through.
 - An issued credential expires at the registry. A device with a wrong clock cannot extend it, but
   it may drop an entry too early or try one that is no longer valid.
 
+### 8. Why the registry does not become a MIAF principal (informative)
+
+The alternative that comes to mind first is that a puller presents its X.509-SVID to the registry.
+The specification allows a registry to hold a MIAF identity. This proposal does not build on that,
+for the following reasons.
+
+- **A registry serves many Trust Domains.** A WFM and its WFM Clients share one Trust Domain, and an
+  operator may run several. The registry of an application vendor serves the devices of every
+  operator that uses the vendor's applications. To validate their SVIDs it would have to take in the
+  Trust Bundle of each of these Trust Domains, keep it current and decide, operator by operator,
+  whether to accept it. The specification defines recognition inside one Trust Domain; trust across
+  Trust Domains is not defined in this release, and MIAF does not claim conformance with SPIFFE
+  Federation. The number of Trust Domains is the same whichever form of SVID is presented.
+- **An SVID does not say what may be pulled.** It names a WFM Client in a Trust Domain that the
+  registry does not govern. Which repositories that client needs follows from its deployments, which
+  only its WFM knows. The registry would need this for every device of every operator, and with it a
+  further interface.
+- **The registries in use would not conform.** A registry is typically accessed with a username and
+  a secret, or with a token obtained with them. A requirement to accept SVIDs would rule out
+  registries that an operator or a vendor does not run itself. This proposal asks nothing of a
+  registry.
+- **The puller of the images holds no SVID.** The container runtime pulls the images and is not a
+  principal. The WFM Client would have to pull every image itself, or hand the SVID and its private
+  key to the runtime. The key that authenticates the device to its WFM would then lie in a second
+  place, and a key held in hardware cannot be handed over at all.
+- **The specification points the other way.** For an interface into an ecosystem with its own
+  authentication convention it expects the SVID to be the root credential and not the wire-level one
+  (see Reason for proposal). No identity profile for a registry exists.
+
+With the route, a registry keeps trusting what it trusts today, an account that the operator or the
+vendor manages, and only the WFM has to recognize the devices, inside the Trust Domain it already
+shares with them.
+
+This does not close the way for later. In this proposal the X.509-SVID is never presented to a
+registry. An identity profile for registries, together with a further `auth.type`, could add that
+for a registry inside the operator's own Trust Domain, for example one at a plant, without changing
+the route.
+
 ## Breaking Changes
 
 None. The proposal adds the use of private registries; what works today keeps working.
@@ -713,8 +751,7 @@ None of these is excluded. They are not what every WFM and every WFM Client has 
 the reason given with each.
 
 - **The registry as a MIAF principal, mTLS with the SVID.** Needs a new identity profile and reaches
-  registries inside the Trust Domain only. The specification expects the SVID to be the root
-  credential rather than the wire-level one, although a registry may hold a MIAF identity.
+  registries inside the Trust Domain only. Section 8 gives the reasons.
 - **A JWT-SVID presented to the registry.** MIAF is X.509-SVID only and defines no federation. It is
   the later stage sketched in the discussion of #129; this route can stay beside it. It can be added
   later as a further `auth.type` that tells the WFM Client to present an identity of its own to the
