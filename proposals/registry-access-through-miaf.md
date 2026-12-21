@@ -578,6 +578,8 @@ The WFM Client:
 - SHOULD keep a credential in memory only, or in storage protected by hardware where the device
   has it. Hardware is not required here, as MIAF does not require it for the key of the SVID
   either.
+- MAY keep its entries across a restart in encrypted storage, so that it can pull without its WFM
+  until they expire. The expiry of an entry holds there as well.
 
 #### 4.3 Mirrors
 
@@ -649,6 +651,10 @@ Component Registries on its own, and no other registry. The registries of the im
 the Compose file or in what a Helm chart renders, which a WFM does not inspect. For them the
 operator assigns a registry to a deployment, to an application or to all of its deployments, when
 storing the credential. A WFM is not expected to read a component.
+
+A declaration of the image registries in the Application Description would let a WFM learn them on
+its own. This proposal defines none; where a later proposal adds one, the rule in section 4 can name
+it as a third source without a change to the route.
 
 ### 6. Use with common runtimes (informative)
 
@@ -812,6 +818,8 @@ through.
   pull after the expiry fails, for example when a container runtime fetches an image again. Whoever
   chooses the lifetime of a credential weighs this against the time a leaked credential stays
   usable; a site that has to run without its WFM for long is better served by a mirror at the site.
+  A WFM Client that keeps its entries in encrypted storage (section 4.2) bridges a restart, not the
+  expiry.
 - With pass-through, none of the limits of an issued credential hold.
 - An issued credential expires at the registry. A device with a wrong clock cannot extend it, but
   it may drop an entry too early or try one that is no longer valid.
