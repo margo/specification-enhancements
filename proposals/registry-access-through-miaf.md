@@ -9,8 +9,10 @@
 A WFM Client obtains registry credentials for pulling, each with an expiry, from its own WFM, over
 the Management Interface connection it already has. The WFM authenticates the caller with MIAF as on
 every call and answers with the entries for the registries the caller's deployments need a
-credential or a mirror for. An entry carries an `auth` object; the one type defined here is `basic`,
-a username and a secret, with an expiry.
+credential or a mirror for. An entry carries an `auth` object with a type. Three types are defined,
+the three ways in which a registry is commonly accessed: `basic`, a username and a secret, which
+every WFM Client supports, and the optional `identity-token` and `registry-token`. Each has an
+expiry, and further types can be added later.
 
 Such a credential can be a token that the WFM had the registry issue for this WFM Client alone:
 pull-only, expiring, and limited to repositories where the WFM knows them. The WFM Client pulls a
@@ -54,7 +56,7 @@ sub-issues [#15](https://github.com/margo/specification/issues/15) and
 
 | Acceptance criterion of #129 | Covered by |
 | --- | --- |
-| Standard authorization mechanisms for Helm packages, container images and Compose tar files | One mechanism for all three: the `auth` object, with the type `basic` that every WFM Client offering the route supports and that the common runtimes accept (sections 3 and 6). Further types can be added without changing the route |
+| Standard authorization mechanisms for Helm packages, container images and Compose tar files | One object for all three: `auth`, with a type for each of the three ways in which a registry is commonly accessed. `basic` is supported by every WFM Client offering the route and accepted by the common runtimes; `identity-token` and `registry-token` are optional (sections 3 and 6). Further types can be added without changing the route (Auth Types, section 3) |
 | How the WFM receives and manages the tenant's credentials | Managing: minimum rules for a WFM that holds credentials (section 4.1). Receiving: no interface is defined, because the operator's side of a WFM is not a Margo interface; section 5 describes the responsibilities and the two ways (informative) |
 | How the WFM prepares the credentials for the edge device to pull | The route (section 3) and the rules (section 4) |
 | How the edge device stores the credentials | Rules for the WFM Client as holder (section 4.2): not available to a workload, passed on to the container runtime only, not kept in clear text in persistent storage of the WFM Client, kept out of clear-text storage of the runtime where the runtime offers a way, removed when no longer needed. In addition not used after the expiry (section 3) and never in the deployment status (section 4) |
@@ -119,7 +121,7 @@ a connection string, are the subject of #145 and are not carried on this route.
 ### 2. Terms
 
 - **registry credential**: what a puller presents to a registry to be allowed to pull, together
-  with an expiry. The one form defined here is a username and a secret (`auth.type` `basic`).
+  with an expiry. Its forms are the types of the `auth` object (Auth Types, section 3).
 - **issued credential**: a registry credential that the WFM created or obtained for this purpose
   and that the registry itself stops accepting at its expiry.
 - **pass-through**: the WFM hands out, unchanged, a long-lived credential the operator stored.
@@ -310,14 +312,79 @@ Retry-After: 60
 | `credentials[].mirrorOf` | array of string | N | Registry hosts that `registry` serves as a mirror. A reference that names one of them is pulled from `registry`. With or without the field, the entry is also meant for references that name `registry` itself |
 | `credentials[].repositories` | array of string | N | Repository path prefixes on that host the entry is meant for. A prefix matches whole path segments: `images/app` matches `images/app/backend` and not `images/app2`. If it is absent, the entry is meant for every repository on the host. Neither the operator nor the WFM has to know repository names: an entry without the field is complete |
 | `credentials[].auth` | object | Y, except with `mirrorOf` | How the puller authenticates to the registry. An entry with `mirrorOf` MAY omit it where the mirror needs no credential; such an entry stays in use until a response no longer carries it |
-| `credentials[].auth.type` | string | Y | The kind of credential. This proposal defines `basic`. Further values may be defined later |
+| `credentials[].auth.type` | string | Y | The kind of credential: `basic`, `identity-token` or `registry-token` (Auth Types below). Further values may be defined later |
 | `credentials[].auth.username` | string | Y for `basic` | The username to present |
-| `credentials[].auth.secret` | string | Y for `basic` | The secret to present. It is a password or, more often, a token, hence the neutral name |
-| `credentials[].auth.expiresAt` | string | Y for `basic` | RFC 3339 timestamp in UTC. The WFM Client MUST NOT use the entry after this instant. For a credential that has no expiry of its own the WFM sets one; it then bounds how long a WFM Client uses the entry before it asks again |
+| `credentials[].auth.secret` | string | Y | The secret to present: a password or a token with `basic`, the token itself with the other two types, hence the neutral name |
+| `credentials[].auth.expiresAt` | string | Y | RFC 3339 timestamp in UTC. The WFM Client MUST NOT use the entry after this instant. For a credential that has no expiry of its own the WFM sets one; it then bounds how long a WFM Client uses the entry before it asks again |
 
 A repository in a public registry has no entry, unless a mirror serves that registry. A reference
 that names no registry host is resolved as the runtime resolves it; this proposal defines no
 default host.
+
+#### Auth Types
+
+A registry that follows the distribution specifications is accessed in one of three ways, and each
+is a type here. The names of the two token types follow the Docker Engine API and the Kubernetes
+Container Runtime Interface, which call them identity token and registry token.
+
+| `auth.type` | Fields besides `expiresAt` | How the puller uses it | WFM Client |
+| --- | --- | --- | --- |
+| `basic` | `username`, `secret` | Presents both with HTTP Basic authentication, to the registry or to the token service the registry names in its challenge | MUST support |
+| `identity-token` | `secret` | Presents the secret as a refresh token to the token service the registry names, and pulls with the access token it gets in return | MAY support |
+| `registry-token` | `secret` | Presents the secret to the registry as a bearer token. Such a token is already limited to a scope and short-lived; the entry names in `repositories` what it is valid for | MAY support |
+
+Which type a WFM sends follows from what it holds or can obtain. A username with a password or with
+a token that is used like a password is `basic`; this covers robot accounts and the access tokens of
+hosted registries. A WFM that logged in at a token service and hands on what it received sends an
+`identity-token`. A WFM that fetched the bearer token for exactly the repositories of the caller
+sends a `registry-token`; the device then holds nothing that reaches further than that scope.
+
+Two ways are left out on purpose. A registry without authentication needs no type: it has no entry,
+or as a mirror an entry without `auth`. A client certificate is not a type, because its private key
+would have to travel on the route.
+
+Extending the set of types later:
+
+- A new type is a new value of `auth.type` with its own fields inside `auth`, defined by a later
+  proposal. `registry`, `repositories`, `mirrorOf` and `expiresAt` keep their meaning for every
+  type.
+- A WFM Client skips an entry whose type it does not support (Client Validation Rules), so a new
+  type never breaks a WFM Client that predates it. The media type stays `v1` for such an addition.
+- A WFM MAY send several entries for the same registry and repositories with different types, the
+  preferred one first. A WFM Client uses the first whose type it supports. A WFM that sends an entry
+  of another type SHOULD send a `basic` entry for the same registry after it, where it can obtain
+  one, since `basic` is the one type every WFM Client supports.
+- A type does not have to carry a secret. One that tells the WFM Client to present an identity of
+  its own, for example a JWT-SVID, fits the same object; what MIAF needs for that first is described
+  in section 8.
+
+A preferred type with `basic` behind it:
+
+```json
+{
+  "credentials": [
+    {
+      "registry": "registry.example.com",
+      "repositories": ["images/feed/app-a"],
+      "auth": {
+        "type": "registry-token",
+        "secret": "example-bearer-token",
+        "expiresAt": "2026-11-13T11:05:00Z"
+      }
+    },
+    {
+      "registry": "registry.example.com",
+      "repositories": ["images/feed/app-a"],
+      "auth": {
+        "type": "basic",
+        "username": "example-user",
+        "secret": "example-secret",
+        "expiresAt": "2026-11-13T12:00:00Z"
+      }
+    }
+  ]
+}
+```
 
 #### Client Validation Rules
 
@@ -337,8 +404,9 @@ default host.
   entry, with the same repository path, in place of the host the reference names. If that pull
   fails, it MAY pull from the host the reference names, with the entry that applies directly if
   there is one.
-- The WFM Client MUST support the `auth.type` `basic`. It MUST skip an entry whose `auth.type` it
-  does not know, as if the entry were not in the response, and MUST NOT fail on it.
+- The WFM Client MUST support the `auth.type` `basic`. It MAY support `identity-token` and
+  `registry-token`. It MUST skip an entry whose `auth.type` it does not know or does not support, as
+  if the entry were not in the response, and MUST NOT fail on it.
 - The WFM Client MUST NOT fail on fields it does not know.
 
 #### Example: Which Entry Applies
@@ -612,8 +680,15 @@ Read from the product documentation. None of it was run for this proposal.
 - Without a clear-text copy on disk: A WFM Client that pulls the chart with its own OCI client needs
   no stored login. A registry login is stored the way the Docker client stores it.
 
-The type `basic`, a username and a secret, fits all four. A runtime may pull an image again
-later, for example when a pod is rescheduled; the WFM Client has to hold a valid entry then.
+The type `basic`, a username and a secret, fits all four. A runtime may pull an image again later,
+for example when a pod is rescheduled; the WFM Client has to hold a valid entry then.
+
+The two token types fit fewer. The Docker Engine API and the registry configuration of containerd
+take an identity token, and the Container Runtime Interface has a field for each of the two. An
+image pull secret and the kubelet credential provider carry a username and a password; the
+documentation read for this proposal names no way to hand either token to Kubernetes through them.
+Where a runtime takes no token, an entry of that type serves the WFM Client's own pull, and the
+`basic` entry behind it serves the runtime.
 
 Mirrors differ more:
 
