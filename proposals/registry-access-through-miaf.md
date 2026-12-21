@@ -97,9 +97,8 @@ Related proposals in work. This proposal depends on none of them:
   [#235](https://github.com/margo/specification/issues/235)) decides how a gateway serves the
   Workload Targets behind it. How it passes credentials on stays open here until then.
 
-Statements about the specification refer to v1.0.0-rc.4. Since that
-release the Compose Archive and the Component Registry are defined in the deployment technology
-specifications for [Compose](https://github.com/margo/deployment-specification-compose) and
+Statements about the specification refer to v1.0.0-rc.4. Since that release the Compose Archive
+and the Component Registry are defined in the deployment technology specifications for [Compose](https://github.com/margo/deployment-specification-compose) and
 [Helm](https://github.com/margo/deployment-specification-helm).
 
 ## Technical proposal
@@ -133,6 +132,8 @@ a connection string, are the subject of #145 and are not carried on this route.
   cannot reach the original.
 - **operator**: the party that runs the WFM and decides its policy.
 - **tenant**: the term of #129 for the party whose access to a registry a credential stands for.
+  Where one WFM serves several such parties, what this text says of the operator's credentials holds
+  for each of them separately (section 4.1).
 
 The principal is the WFM Client. Where this text says device, it means the Edge Compute Device
 that hosts the WFM Client. A WFM Client that acts as a gateway receives the set for the
@@ -331,7 +332,7 @@ Container Runtime Interface, which call them identity token and registry token.
 | --- | --- | --- | --- |
 | `basic` | `username`, `secret` | Presents both with HTTP Basic authentication, to the registry or to the token service the registry names in its challenge | MUST support |
 | `identity-token` | `secret` | Presents the secret as a refresh token to the token service the registry names, and pulls with the access token it gets in return | MAY support |
-| `registry-token` | `secret` | Presents the secret to the registry as a bearer token. Such a token is already limited to a scope and short-lived; the entry names in `repositories` what it is valid for | MAY support |
+| `registry-token` | `secret` | Presents the secret to the registry as a bearer token. Such a token is already limited to a scope and short-lived; an entry of this type therefore carries `repositories` and names there what the token is valid for | MAY support |
 
 Which type a WFM sends follows from what it holds or can obtain. A username with a password or with
 a token that is used like a password is `basic`; this covers robot accounts and the access tokens of
@@ -553,6 +554,9 @@ A WFM that offers the route:
   operator does this is not defined.
 - MUST protect a stored secret at rest, by encryption or in a secret provider, and MUST NOT put it
   into the desired state, into a log or into the answer of another Management Interface route.
+- MUST keep the credentials of different tenants apart where it serves several, and MUST NOT answer
+  a WFM Client with a credential that was stored for the deployments of another tenant, also where
+  both use the same registry.
 - SHOULD record which WFM Client received an entry for which registry and when, without the
   secret. After a leak the record tells the operator which devices held the credential.
 
@@ -804,6 +808,10 @@ through.
 - A credential does not fix what is pulled. An image that a component names by a tag only can be
   replaced by whoever may push to its repository; a digest in the image reference prevents that,
   and this proposal does not require one.
+- A device that cannot reach its WFM cannot renew its set. A workload that runs keeps running, but a
+  pull after the expiry fails, for example when a container runtime fetches an image again. Whoever
+  chooses the lifetime of a credential weighs this against the time a leaked credential stays
+  usable; a site that has to run without its WFM for long is better served by a mirror at the site.
 - With pass-through, none of the limits of an issued credential hold.
 - An issued credential expires at the registry. A device with a wrong clock cannot extend it, but
   it may drop an entry too early or try one that is no longer valid.
