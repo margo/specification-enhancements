@@ -1,4 +1,4 @@
-# Specification Update Proposal: Registry access through MIAF
+# Specification Update Proposal: Registry credentials on the Management Interface
 
 ## Owner
 
@@ -8,11 +8,12 @@
 
 A WFM Client obtains registry credentials for pulling, each with an expiry, from its own WFM, over
 the Management Interface connection it already has. The WFM authenticates the caller with MIAF as
-on every call and answers with a username, a secret and an expiry for each private registry the
-caller's deployments need. Such a credential can be a token that the WFM had the registry issue
-for this WFM Client alone: pull-only, limited to the repositories it needs, and expiring. The WFM
-Client pulls a component with such a credential and passes the credential on to its container
-runtime for the images. A public registry needs no entry and is pulled as today.
+on every call and answers with the entries for the private registries the caller's deployments
+need. An entry carries an `auth` object; the one type defined here is `basic`, a username and a
+secret, with an expiry. Such a credential can be a token that the WFM had the registry issue
+for this WFM Client alone: pull-only, expiring, and limited to repositories where the WFM knows
+them. The WFM Client pulls a component with such a credential and passes the credential on to its
+container runtime for the images. A public registry needs no entry and is pulled as today.
 
 Every answer is the complete current set and replaces the one before it.
 
@@ -43,10 +44,10 @@ sub-issues [#15](https://github.com/margo/specification/issues/15) and
 
 | Acceptance criterion of #129 | Covered by |
 | --- | --- |
-| Standard authorization mechanisms for Helm packages, container images and Compose tar files | One answer form, a username and a secret, which the common runtimes accept (section 6) |
-| How the WFM receives and manages the tenant's credentials | Not covered by a rule. Proposed to be out of scope, to be agreed: it is not an interface between Margo components. Section 5 describes the responsibilities and the two ways (informative) |
+| Standard authorization mechanisms for Helm packages, container images and Compose tar files | One mechanism for all three: the `auth` object, with the type `basic` that every WFM Client supports and that the common runtimes accept (sections 3 and 6). Further types can be added without changing the route |
+| How the WFM receives and manages the tenant's credentials | Managing: minimum rules for a WFM that holds credentials (section 4.1). Receiving: no interface is defined, because the operator's side of a WFM is not a Margo interface; section 5 describes the responsibilities and the two ways (informative) |
 | How the WFM prepares the credentials for the edge device to pull | The route (section 3) and the rules (section 4) |
-| How the edge device stores the credentials | Not used after the expiry (section 3) and never in the deployment status (section 4). How it is kept until then is left to the implementation |
+| How the edge device stores the credentials | Rules for the WFM Client as holder (section 4.2): not available to a workload, passed on to the container runtime only, removed when no longer needed. In addition not used after the expiry (section 3) and never in the deployment status (section 4) |
 
 Proposed to be out of scope, to be agreed with the TWG:
 
@@ -57,10 +58,19 @@ Proposed to be out of scope, to be agreed with the TWG:
 - what a registry could offer so that a WFM needs no long-lived credential of a tenant. This
   proposal asks nothing of a registry; that question can be a proposal of its own;
 - artifact signing;
+- integration of a WFM with a secret provider, such as OpenBao, HashiCorp Vault, Azure Key Vault
+  or AWS Secrets Manager;
+- how a device learns a mirror of a registry or the trust anchor for a registry's TLS certificate.
+  Both also apply to a registry that needs no credential and can be a proposal of their own. In
+  this proposal `registry` names the host a puller connects to and presents the credential to.
+  Where a runtime is configured with a mirror, the image reference still names the upstream host;
+  how an entry is matched to a reference through a mirror is not defined here;
 - federation between Trust Domains and JWT-SVID, the later stage sketched in the discussion of
   #129.
 
-Statements about the specification refer to v1.0.0-rc.3 unless the pre-draft is named.
+Statements about the specification refer to v1.0.0-rc.4 unless the pre-draft is named. Since that
+release the Compose Archive and the Component Registry are defined in the deployment technology
+specifications.
 
 ## Technical proposal
 
@@ -79,8 +89,8 @@ a connection string, are the subject of #145 and are not carried on this route.
 
 ### 2. Terms
 
-- **registry credential**: a username and a secret that a registry accepts for pulling, together
-  with an expiry.
+- **registry credential**: what a puller presents to a registry to be allowed to pull, together
+  with an expiry. The one form defined here is a username and a secret (`auth.type` `basic`).
 - **issued credential**: a registry credential that the WFM created or obtained for this purpose
   and that the registry itself stops accepting at its expiry.
 - **pass-through**: the WFM hands out, unchanged, a long-lived credential the operator stored.
@@ -90,8 +100,9 @@ a connection string, are the subject of #145 and are not carried on this route.
 - **operator**: the party that runs the WFM and decides its policy.
 
 The principal is the WFM Client. Where this text says device, it means the Edge Compute Device
-that hosts the WFM Client. A WFM Client that acts as a gateway receives the set for all the
-deployments it is given; how it passes credentials to devices behind it is not defined here.
+that hosts the WFM Client. A WFM Client that acts as a gateway receives the set for the
+deployments of all the Workload Targets it reports for; how it passes credentials to a Workload
+Target behind it is not defined here.
 
 ### 3. Endpoint: Registry Credentials
 
@@ -104,8 +115,7 @@ GET /api/v1/registry-credentials
 ```
 
 The route takes no parameter. The WFM answers for every private registry that the caller's
-deployments need: for the components, and for the images those components refer to. The WFM Client
-names nothing.
+deployments need (section 4). The WFM Client names nothing.
 
 Every `200` response is the complete current credential set of the caller.
 
@@ -157,24 +167,33 @@ Date: Fri, 13 Nov 2026 11:00:00 GMT
         "components/feed/app-a",
         "images/feed/app-a"
       ],
-      "username": "example-user",
-      "secret": "example-secret",
-      "expiresAt": "2026-11-13T12:00:00Z"
+      "auth": {
+        "type": "basic",
+        "username": "example-user",
+        "secret": "example-secret",
+        "expiresAt": "2026-11-13T12:00:00Z"
+      }
     },
     {
       "registry": "registry.example.com",
       "repositories": [
         "images/other-vendor"
       ],
-      "username": "second-user",
-      "secret": "second-secret",
-      "expiresAt": "2026-11-13T12:00:00Z"
+      "auth": {
+        "type": "basic",
+        "username": "second-user",
+        "secret": "second-secret",
+        "expiresAt": "2026-11-13T12:00:00Z"
+      }
     },
     {
       "registry": "images.example.org:5000",
-      "username": "another-user",
-      "secret": "another-secret",
-      "expiresAt": "2026-11-13T12:00:00Z"
+      "auth": {
+        "type": "basic",
+        "username": "another-user",
+        "secret": "another-secret",
+        "expiresAt": "2026-11-13T12:00:00Z"
+      }
     }
   ]
 }
@@ -236,10 +255,12 @@ Retry-After: 60
 | --- | --- | --- | --- |
 | `credentials` | array | Y | The credential entries. An empty array if the caller needs none; it MUST NOT be omitted |
 | `credentials[].registry` | string | Y | The registry host, with the port if it is not 443. Several entries MAY name the same host |
-| `credentials[].repositories` | array of string | N | Repository path prefixes on that host the entry is meant for. If it is absent, the entry is meant for every repository on the host |
-| `credentials[].username` | string | Y | The username to present |
-| `credentials[].secret` | string | Y | The secret to present |
-| `credentials[].expiresAt` | string | Y | RFC 3339 timestamp in UTC. The WFM Client MUST NOT use the entry after this instant |
+| `credentials[].repositories` | array of string | N | Repository path prefixes on that host the entry is meant for. If it is absent, the entry is meant for every repository on the host. Neither the operator nor the WFM has to know repository names: an entry without the field is complete |
+| `credentials[].auth` | object | Y | How the puller authenticates to the registry |
+| `credentials[].auth.type` | string | Y | The kind of credential. This proposal defines `basic`. Further values may be defined later |
+| `credentials[].auth.username` | string | Y for `basic` | The username to present |
+| `credentials[].auth.secret` | string | Y for `basic` | The secret to present |
+| `credentials[].auth.expiresAt` | string | Y for `basic` | RFC 3339 timestamp in UTC. The WFM Client MUST NOT use the entry after this instant |
 
 A repository in a public registry has no entry.
 
@@ -250,6 +271,8 @@ A repository in a public registry has no entry.
 - For a pull, the WFM Client MUST choose the entry whose `registry` is the host of the repository
   and whose `repositories` contains the longest path prefix of it. An entry without `repositories`
   matches every repository on its host and is the least specific.
+- The WFM Client MUST support the `auth.type` `basic`. It MUST skip an entry whose `auth.type` it
+  does not know, as if the entry were not in the response, and MUST NOT fail on it.
 - The WFM Client MUST NOT fail on fields it does not know.
 
 #### Sequence Diagram
@@ -293,16 +316,18 @@ If the caller is not accepted, the WFM answers `403` and the WFM Client gets no 
 ### 4. Rules
 
 These rules cover the interface: what is exchanged, what the exchanged fields mean, and what each
-side does on the interface. How a WFM stores, shows or logs credentials, how it learns the
-registries of the images, and whether it passes a stored credential through, are its
-implementation and the operator's policy.
+side does on the interface. They add minimum rules for the two holders of a credential, the WFM
+(section 4.1) and the WFM Client (section 4.2). How the operator hands a credential to a WFM, how
+a WFM shows it, and whether it passes a stored credential through, are its implementation and the
+operator's policy.
 
 The WFM:
 
 - MUST apply the recognition rules of the WFM Identity Profile to every request.
-- MUST answer only for registries that the deployments of the caller need. It MUST include the
-  registries of the components those deployments name, and SHOULD include the registries of the
-  images those components refer to.
+- MUST answer only for registries that the deployments of the caller need. These are the Component
+  Registries named in the Application Descriptions of those deployments, and the registries the
+  operator assigned to those deployments. It MUST include an entry for each of them for which it
+  holds or can obtain a credential.
 - MUST return, with every `200`, the complete set that is valid for the caller at that moment.
 
 A credential in the answer:
@@ -340,6 +365,30 @@ delay, and it MUST honor `Retry-After`.
 | `404`, `501` | The WFM does not offer the route. Credentials provisioned on the device apply, as today |
 | `429`, `5xx`, no answer | Keeps the entries that have not expired and retries with a growing delay |
 
+#### 4.1 The WFM as holder
+
+A WFM that offers the route:
+
+- MUST let the operator store, replace and remove the credential for a registry, optionally
+  limited to repository path prefixes, without changing a deployment. A replacement or a removal
+  MUST show in the next `200` response. By which means the operator does this is not defined.
+- MUST protect a stored secret at rest, by encryption or in a secret provider, and MUST NOT put it
+  into the desired state, into a log or into the answer of another Management Interface route.
+- SHOULD record which WFM Client received an entry for which registry and when, without the
+  secret.
+
+#### 4.2 The WFM Client as holder
+
+The WFM Client:
+
+- MUST NOT make a credential available to a workload, for example as an environment variable or
+  as a file inside a container.
+- MUST pass a credential on only to the container runtime that pulls for its deployments.
+- MUST remove an entry, also from where it passed it on as far as the runtime allows, when the
+  entry has expired, is no longer in the set, or its last deployment was removed.
+- SHOULD keep a credential in memory only, or in storage protected by hardware where the device
+  has it.
+
 ### 5. How a WFM comes to hold a credential (informative)
 
 This section adds no rule. It says who is responsible for what, so that the route of section 3 can
@@ -364,14 +413,19 @@ not need to.
   example robot accounts or scoped access tokens. The WFM then holds no credential that a device
   ever sees, at the price of an integration for each kind of registry.
 
+Where a WFM keeps a stored credential is its implementation. A WFM may integrate with a secret
+provider for this, but such integration is neither required nor standardized. The WFM Client is
+not affected: it calls the route of section 3 and never a secret provider.
+
 When a WFM obtains a credential, on the request or ahead of it, and whether it keeps one for later
 requests, is left to it. What is fixed is the outcome: every `200` carries the complete set that
 is valid at that moment.
 
-A WFM knows the registries of the components from the deployments it assigned. The registries of
-the images are named inside the component, in the Compose file or in what a Helm chart renders, so
-a WFM has to read the component or be told them by the operator. That is why section 4 makes them
-a SHOULD.
+A WFM reads the Application Description and nothing inside a component. It therefore learns the
+Component Registries on its own, and no other registry. The registries of the images are named in
+the Compose file or in what a Helm chart renders, which a WFM does not inspect. For them the
+operator assigns a registry to a deployment, to an application or to all of its deployments, when
+storing the credential. A WFM is not expected to read a component.
 
 ### 6. Use with common runtimes (informative)
 
@@ -384,8 +438,8 @@ Read from the product documentation. None of it was run for this proposal.
 | Kubernetes | An image pull secret, which the WFM Client renews; or the kubelet credential provider, which matches a path prefix | A pull secret is stored in the cluster. The credential provider needs kubelet configuration and a binary on every node |
 | Helm | A registry login for the chart; the images follow the Kubernetes row | One login per registry host |
 
-A username and a secret fit all four. A runtime may pull an image again later, for example when a
-pod is rescheduled; the WFM Client has to hold a valid entry then.
+The type `basic`, a username and a secret, fits all four. A runtime may pull an image again
+later, for example when a pod is rescheduled; the WFM Client has to hold a valid entry then.
 
 ### 7. Security
 
@@ -395,10 +449,10 @@ pod is rescheduled; the WFM Client has to hold a valid entry then.
 | --- | --- |
 | Between WFM Client and WFM | mTLS under the MIAF TLS requirements: both sides are authenticated by their X.509-SVID and the body is encrypted. The response is marked `Cache-Control: no-store`. A proxy that inspects traffic without holding an SVID cannot take part. A TLS-offloading proxy the operator runs in front of the WFM sees the body, and the hop behind it is the operator's to protect |
 | Who gets a credential | The recognition rules of the WFM Identity Profile on every request, the accepted-client policy, and the limitation to the registries the caller's deployments need |
-| What a credential can do | Recommended, and the operator's policy: the WFM hands out an issued credential that is pull-only, limited to the repositories the caller's deployments need, and no longer accepted by the registry after `expiresAt`. With pass-through none of this holds |
+| What a credential can do | Recommended, and the operator's policy: the WFM hands out an issued credential that is pull-only, limited to the repositories it knows the caller's deployments need, and no longer accepted by the registry after `expiresAt`. With pass-through none of this holds |
 | What is pulled | Not the credential. The Compose Archive is fixed by its OCI digest, and an image reference in it that carries a digest (`name@sha256:...`) fixes the image as well. A reference with a tag only can name other bytes later |
-| On the device | Not used after `expiresAt`, never put into the deployment status. How it is kept until then is the implementation's; memory only, where the runtime allows it, is the obvious choice |
-| In the WFM | Outside this proposal: how a WFM stores and guards the credentials it holds, and whether it passes one through, is its implementation and the operator's policy |
+| On the device | Not used after `expiresAt`, never put into the deployment status, not available to a workload, removed when no longer needed (section 4.2). Memory only, where the runtime allows it, is the obvious choice |
+| In the WFM | Protected at rest and kept out of the desired state and the logs (section 4.1). Which store a WFM uses, and whether it passes a credential through, is its implementation and the operator's policy |
 | Between puller and registry | The registry's own TLS, validated against a web or enterprise PKI. This connection is outside MIAF; the X.509-SVID is never presented on it |
 
 #### 7.2 Revocation
@@ -409,7 +463,12 @@ it holds expire. A WFM Client whose SVID expired, or whose Trust Bundle no longe
 WFM, has no mTLS connection and gets no credential: issuance fails closed. A workload that already
 runs is not stopped by this proposal.
 
-A deployment that is withdrawn does not shorten a credential: it stays usable until it expires.
+A deployment that is withdrawn does not shorten a credential at the registry: there it stays valid
+until it expires. The WFM Client removes it once none of its deployments needs it (section 4.2).
+
+Removing a credential in the WFM ends its delivery, not its validity. A credential that was passed
+through stays valid at the registry until the operator replaces or disables it there. Only an
+issued credential ends on its own, at its expiry.
 
 #### 7.3 Threats
 
@@ -449,7 +508,7 @@ through.
 
 ## Breaking Changes
 
-None expected.
+None. The proposal adds the use of private registries; what works today keeps working.
 
 - One additive route. A WFM Client that does not call it behaves as today.
 - A WFM without the route answers `404` or `501`, and credentials provisioned on the device apply
@@ -466,8 +525,10 @@ None of these is excluded. They are not what every WFM and every WFM Client has 
 | Alternative | Why not |
 | --- | --- |
 | The registry as a MIAF principal, mTLS with the SVID | Needs a new identity profile and reaches registries inside the Trust Domain only. The specification expects the SVID to be the root credential rather than the wire-level one, although a registry may hold a MIAF identity |
-| A JWT-SVID presented to the registry | MIAF is X.509-SVID only and defines no federation. It is the later stage sketched in the discussion of #129; this route can stay beside it |
-| Credentials inside the ApplicationDeployment | Desired state is persisted and passed on (#145) |
+| A JWT-SVID presented to the registry | MIAF is X.509-SVID only and defines no federation. It is the later stage sketched in the discussion of #129; this route can stay beside it. It can be added later as a further `auth.type` that tells the WFM Client to present an identity of its own to the registry instead of a secret from the WFM |
+| A separate broker that exchanges the X.509-SVID for a registry credential, as sketched in the discussion of #129 | This is what the route does, with the WFM as the broker: it authenticates the SVID over mTLS and answers with a credential the registry accepts. A broker of its own would be one more component and principal, and one more party every registry or operator has to trust |
+| Direct WFM Client access to an external secret provider | Requires additional identity, authorization, networking and provider integration on the device, and the provider does not know which registries a caller's deployments need; only the WFM does. A WFM may still use one behind the route (section 5) |
+| Credentials inside the ApplicationDeployment | A registry credential is used by the pullers only and is not meant to reach a workload, and it expires and is replaced more often than a deployment changes. Desired state is persisted and addressed by its digest, so every replacement would change the deployment. Values that a workload consumes are a different case and the subject of #145 |
 | The WFM as a registry proxy | Not required of every WFM: it would make every WFM a registry, and image references would have to be rewritten. A WFM MAY still be one; the route then answers with the credential for that host |
 | The manual login | Stays as the fallback where a WFM lacks the route or supplies no entry. As the only way it is not central, not revocable, not interoperable |
 
