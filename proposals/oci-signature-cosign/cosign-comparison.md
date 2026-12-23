@@ -22,7 +22,7 @@ The working group should confirm these priorities before comparing candidates.
 | ID and priority | Outcome and reason | Observable acceptance condition |
 |---|---|---|
 | R1 · Mandatory | Verify the selected artifact's integrity and authenticate its publisher against the applicable trust policy. | Return a hard failure for mandatory content-integrity failures in every mode. In `fail` mode, return a hard failure if the valid, authorized signatures do not satisfy the policy. Invalid, unrelated or unauthorized additional signatures neither count toward nor invalidate otherwise sufficient coverage. See [R1 acceptance scenarios](#r1-acceptance-scenarios). |
-| R2 · Mandatory | Conformant publishers and verifiers must support a common signing and verification baseline without bilateral agreements on formats or verification procedures. This does not establish trust in a publisher. | A publisher supplies baseline-only evidence. At least two independently developed verifiers must each produce the predefined result for every positive and negative baseline test case without requiring an additional signing approach. See [R2 acceptance scenarios](#r2-acceptance-scenarios). |
+| R2 · Mandatory | Conformant publishers and verifiers must support a common signing and verification baseline without bilateral agreements on formats or verification procedures. This does not establish trust in a publisher. | Before GA, independently developed Margo products must each produce the expected result for every positive and negative baseline test case using only baseline evidence. Products may share upstream verification libraries. See [R2 acceptance scenarios](#r2-acceptance-scenarios). |
 | R3 · Mandatory | Support verifiable signature coverage for Application Packages, Helm charts, Compose components and container images. A parent's signature does not automatically cover its dependencies. | Demonstrate direct signing and verification at each tier. If inherited coverage is claimed, verify every digest link and the signer's authorization for each covered scope. See [R3 coverage and acceptance scenarios](#r3-coverage-and-acceptance-scenarios). |
 | R4.1 · Mandatory | Enable the WFM and device to verify artifacts during deployment and return the result to the caller. | Distinguish successful, failed and skipped checks for each required artifact. Report failures with the severity specified by R8. |
 | R4.2 · Proposed mandatory | Bind the verification result to the exact content evaluated, not to a mutable tag. | After a tag moves from A to B, never attribute A's verification result to B. See [R4 acceptance scenarios](#r4-acceptance-scenarios). |
@@ -49,18 +49,21 @@ Unless stated otherwise, the verifier uses `fail` mode and the policy requires o
 
 ### R2 acceptance scenarios
 
-Publish the test artifacts, signature evidence, trust inputs, baseline policy, verification time and expected results before testing either verifier.
-Run each case in `fail` mode with identical inputs for both implementations.
-Each verifier declares all supported signing approaches, but the tests require only the common baseline.
+Before technology selection, demonstrate feasibility with one signing and verification toolchain per candidate.
+Before GA, run the selected baseline's cases across independently developed Margo products. The test concerns product interoperability, not whether the products use different verification libraries.
 
-| Property | Test | Expected outcome for each verifier |
+Publish the test artifacts, signature evidence, trust inputs, baseline policy, verification time and expected results before testing.
+Run each case in `fail` mode with the same inputs and equivalent trust policies across products.
+Each product declares all supported signing approaches, but the tests require only the common baseline.
+
+| Property | Test | Expected outcome for each product |
 |---|---|---|
 | Format interoperability | Supply an intact artifact with valid baseline evidence from an authorized publisher and no additional signatures. | Verify and accept without a format conversion, publisher-specific extension or second signature format. |
 | Verification interoperability | Supply the same artifact with evidence that binds a different digest. | Hard failure because the signature does not cover the selected artifact. |
-| Trust establishment | Restore the valid baseline evidence but remove the publisher's authorization for the target repository from both verifiers' policies. | Hard failure because the signer is not authorized, even though the signature remains cryptographically valid. |
+| Trust establishment | Restore the valid baseline evidence but remove the publisher's authorization for the target repository from each product's policy. | Hard failure because the signer is not authorized, even though the signature remains cryptographically valid. |
 
-Evaluate each verifier against the expected results, not just against the other verifier.
-If both accept an unauthorized publisher or both reject a valid baseline-only release, both fail R2.
+Evaluate each product against the expected results, not just against the other products.
+A product that accepts an unauthorized publisher or rejects a valid baseline-only release fails R2 even if all products agree.
 
 ### R3 coverage and acceptance scenarios
 
@@ -128,7 +131,7 @@ Neither choice requires a device to run a CLI.
 | Outcome | Notary Project / Notation: available behavior → remaining work | Cosign / Sigstore: available behavior → remaining work |
 |---|---|---|
 | R1 · Publisher and content | Signed descriptor and DN policy specified → constrain accepted identities and test two publishers under one CA. | Signed digest supported → bind the approved CA and publisher SAN to repository scope; check private certificates without a Sigstore issuer extension. |
-| R2 · Interoperability | Existing envelope and policy specifications → resolve differences between the PR guide and upstream rules; test both required envelopes and algorithms. | Bundle and statement formats available → publish exact policy decisions and vectors for the chosen subset; verify that independent implementations agree. |
+| R2 · Interoperability | Existing envelope and policy specifications → resolve differences between the PR guide and upstream rules; test both required envelopes and algorithms. | Bundle and statement formats available → publish exact policy decisions and vectors for the chosen subset; test each Margo product against the expected results. |
 | R3 · Artifact tiers | Direct signatures specified → identify the evidence required per tier. Add chain traversal if inherited coverage is wanted. | Direct signatures supported → implement the proposed parent-to-child digest and authorization checks; these are not automatic Cosign behavior. |
 | R4, R9 · Verification and reporting | Bind Notation results to the digest passed from WFM to device; add independent checking where required. | Integrate bundle verification with the same handoff and device checks; prevent a failed or skipped ancestor from authorizing descendants. |
 | R5 · Replication | Discover Notary referrers → configure copy and mirror policy and test missing signatures. | Discover bundle referrers → configure the same copy and authorization controls; test native discovery and fallback. |
@@ -358,7 +361,7 @@ Count shared work once, not once per candidate.
 | Exercise disconnected verification, mirroring and failures | 3–5 | 2–5 | 2–5 | Build shared fixtures; check each tool's discovery, offline configuration and handling of unavailable evidence. |
 | Demonstrate digest handoff and measure verifier cost | 2–4 | 1–2 | 1–2 | Use one deployment harness and instrument each verifier on the same device. |
 
-The estimates exclude new PKI services, production runtime integration, implementing a second verifier, and independent security review.
+The estimates exclude new PKI services, production runtime integration, pre-GA cross-vendor interoperability testing, and independent security review.
 If inherited coverage is selected, budget a further **3–7 shared engineer-days** for a prototype with a pinned component and image, regardless of signature format.
 Working-group agreement, infrastructure access and vendor participation can dominate elapsed time.
 Re-estimate after the first successful offline run; the ranges are not evidence that either tool is cheaper overall.
@@ -435,7 +438,8 @@ Distinguish a deliberate profile difference from a failed test or an untested ca
 | Mirror with and without evidence; moved tag; overridden image | Verify the authorized copy, detect missing evidence, preserve the approved digest and never report an unverified replacement image as covered. |
 | Disconnected verifier, expired certificate, unavailable revocation status | Test with and without valid signing-time evidence. Agree first on timestamp policy, maximum staleness and treatment of unknown status; record any need for external calls. |
 | Development exception applied to production; workload supplies a new root | Reject unauthorized policy changes. Record verification separately from deployment permission and preserve mandatory digest checks. |
-| Same vectors on independent implementations and a constrained device | Compare acceptance decisions and resource use. Disclose untested paths, including independent device enforcement and runtime image checks. |
+| Feasibility on a constrained device before technology selection | Measure resource use for each candidate. Disclose untested paths, including independent device enforcement and runtime image checks. |
+| Cross-vendor interoperability before GA | Run the [R2 acceptance scenarios](#r2-acceptance-scenarios) on independently developed Margo products, which may share verification libraries. Check each result against the published expectation. |
 
 ## What would change the choice?
 

@@ -56,7 +56,7 @@ A mandatory signing **strategy** for a tier does not mean every artifact in that
 
 | Outcome to assess for either proposal                                                | Where this draft addresses it                                                             |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| R1–R2: Authenticate the authorized publisher and the selected content across vendors | §§3–5 Signed binding, identity and trust; §9 independent verification                     |
+| R1–R2: Authenticate the authorized publisher and the selected content across vendors | §§3–5 Signed binding, identity and trust; §9 cross-vendor interoperability                |
 | R3: Define coverage for packages, Helm/Compose components and container images       | §§2 and 7 Direct and inherited coverage, image and runtime limits                         |
 | R4.1–R4.2: Bind each verification result to the exact artifact evaluated by the WFM or device | §§4 and 6 Verification, digest handoff and actor obligations |
 | R5: Preserve artifact identity and verification evidence during replication          | §§4–5 Discovery, mirror authorization and evidence transfer; §9 mirror tests              |
@@ -347,7 +347,11 @@ A separate change may address desired-state signatures or automated trust provis
 
 ### 9. Acceptance tests
 
-Before advancing this profile, publish interoperable test vectors and demonstrate the proposed combination with pinned tools and at least two independent verifiers.
+Before technology selection, publish test vectors with expected results and demonstrate signing and verification with pinned tool versions. One toolchain is sufficient to demonstrate feasibility.
+
+Before GA, demonstrate interoperability across independently developed Margo products using the same signed artifacts, verification evidence and equivalent trust policies.
+Products **MAY** reuse the same upstream verification libraries. Each product must produce the expected result for every applicable test case; agreement alone is not sufficient.
+
 Include:
 
 - Successful offline verification of a private-PKI, timestamped signature, with no public Sigstore network access and no Rekor/SCT evidence.
