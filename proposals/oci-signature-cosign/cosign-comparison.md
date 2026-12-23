@@ -22,7 +22,7 @@ The working group should confirm these priorities before comparing candidates.
 | ID and priority | Outcome and reason | Observable acceptance condition |
 |---|---|---|
 | R1 · Mandatory | Verify the selected artifact's integrity and authenticate its publisher against the applicable trust policy. | Return a hard failure for mandatory content-integrity failures in every mode. In `fail` mode, return a hard failure if the valid, authorized signatures do not satisfy the policy. Invalid, unrelated or unauthorized additional signatures neither count toward nor invalidate otherwise sufficient coverage. See [R1 acceptance scenarios](#r1-acceptance-scenarios). |
-| R2 · Mandatory | Conformant publishers and verifiers must support a common signing baseline so they can interoperate without prior agreement. Additional approaches are optional. | Publishers provide the required baseline coverage. Each verifier declares all supported approaches and verifies baseline-only artifacts under the baseline policy with appropriate trust. Two independent verifiers agree on baseline cases, including failures, without requiring another format. |
+| R2 · Mandatory | Conformant publishers and verifiers must support a common signing and verification baseline without bilateral agreements on formats or verification procedures. This does not establish trust in a publisher. | A publisher supplies baseline-only evidence. At least two independently developed verifiers must each produce the predefined result for every positive and negative baseline test case without requiring an additional signing approach. See [R2 acceptance scenarios](#r2-acceptance-scenarios). |
 | R3 · Mandatory | Define what a signature covers at each tier: Application Package, Helm chart or Compose component, and container image. [Signing by tag](#signing-by-tag) binds the signature to the digest of the OCI manifest or index the tag resolves to at signing time, not to the tag itself. | For each tier, identify the signer and evidence. Verify that the original signature covers the artifact selected by the tag only when the tag resolves to the signed digest. Claim inherited coverage only if a verified chain of digests binds the signed parent to that artifact. |
 | R4.1 · Mandatory | Enable the WFM and device to verify artifacts during deployment and return the result to the caller. | Distinguish successful, failed and skipped checks for each required artifact. Report failures with the severity specified by R8. |
 | R4.2 · Proposed mandatory | Bind the verification result to the exact content evaluated, not to a mutable tag. | After a tag moves from A to B, never attribute A's verification result to B. See [R4 acceptance scenarios](#r4-acceptance-scenarios). |
@@ -46,6 +46,21 @@ Unless stated otherwise, the verifier uses `fail` mode and the policy requires o
 | A valid authorized signature plus an invalid, unrelated or unauthorized signature | Verified, regardless of the order in which the signatures are evaluated. |
 | The artifact bytes do not match the expected digest | Hard failure in `fail`, `audit` and `skip`, regardless of the signatures present. |
 | The policy also requires two distinct reviewer approvals, but only one is valid | Hard failure even if the publisher signature is valid. |
+
+### R2 acceptance scenarios
+
+Publish the test artifacts, signature evidence, trust inputs, baseline policy, verification time and expected results before testing either verifier.
+Run each case in `fail` mode with identical inputs for both implementations.
+Each verifier declares all supported signing approaches, but the tests require only the common baseline.
+
+| Property | Test | Expected outcome for each verifier |
+|---|---|---|
+| Format interoperability | Supply an intact artifact with valid baseline evidence from an authorized publisher and no additional signatures. | Verify and accept without a format conversion, publisher-specific extension or second signature format. |
+| Verification interoperability | Supply the same artifact with evidence that binds a different digest. | Hard failure because the signature does not cover the selected artifact. |
+| Trust establishment | Restore the valid baseline evidence but remove the publisher's authorization for the target repository from both verifiers' policies. | Hard failure because the signer is not authorized, even though the signature remains cryptographically valid. |
+
+Evaluate each verifier against the expected results, not just against the other verifier.
+If both accept an unauthorized publisher or both reject a valid baseline-only release, both fail R2.
 
 ### R4 acceptance scenarios
 
