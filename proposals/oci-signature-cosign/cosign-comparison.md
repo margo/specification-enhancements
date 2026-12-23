@@ -23,7 +23,7 @@ The working group should confirm these priorities before comparing candidates.
 |---|---|---|
 | R1 · Mandatory | Verify the selected artifact's integrity and authenticate its publisher against the applicable trust policy. | Return a hard failure for mandatory content-integrity failures in every mode. In `fail` mode, return a hard failure if the valid, authorized signatures do not satisfy the policy. Invalid, unrelated or unauthorized additional signatures neither count toward nor invalidate otherwise sufficient coverage. See [R1 acceptance scenarios](#r1-acceptance-scenarios). |
 | R2 · Mandatory | Conformant publishers and verifiers must support a common signing and verification baseline without bilateral agreements on formats or verification procedures. This does not establish trust in a publisher. | A publisher supplies baseline-only evidence. At least two independently developed verifiers must each produce the predefined result for every positive and negative baseline test case without requiring an additional signing approach. See [R2 acceptance scenarios](#r2-acceptance-scenarios). |
-| R3 · Mandatory | Define what a signature covers at each tier: Application Package, Helm chart or Compose component, and container image. [Signing by tag](#signing-by-tag) binds the signature to the digest of the OCI manifest or index the tag resolves to at signing time, not to the tag itself. | For each tier, identify the signer and evidence. Verify that the original signature covers the artifact selected by the tag only when the tag resolves to the signed digest. Claim inherited coverage only if a verified chain of digests binds the signed parent to that artifact. |
+| R3 · Mandatory | Support verifiable signature coverage for Application Packages, Helm charts, Compose components and container images. A parent's signature does not automatically cover its dependencies. | Demonstrate direct signing and verification at each tier. If inherited coverage is claimed, verify every digest link and the signer's authorization for each covered scope. See [R3 coverage and acceptance scenarios](#r3-coverage-and-acceptance-scenarios). |
 | R4.1 · Mandatory | Enable the WFM and device to verify artifacts during deployment and return the result to the caller. | Distinguish successful, failed and skipped checks for each required artifact. Report failures with the severity specified by R8. |
 | R4.2 · Proposed mandatory | Bind the verification result to the exact content evaluated, not to a mutable tag. | After a tag moves from A to B, never attribute A's verification result to B. See [R4 acceptance scenarios](#r4-acceptance-scenarios). |
 | R5 · Mandatory | Preserve artifact identity and the materials needed for signature verification during registry replication so consumers can verify local copies independently of the original registry. | With the original registry unreachable, locate and verify the unchanged artifact and its associated evidence at an authorized mirror using the consumer's own trust policy. Detect missing or inconsistent evidence and return a hard failure for unauthorized mirrors in `fail` mode. |
@@ -61,6 +61,32 @@ Each verifier declares all supported signing approaches, but the tests require o
 
 Evaluate each verifier against the expected results, not just against the other verifier.
 If both accept an unauthorized publisher or both reject a valid baseline-only release, both fail R2.
+
+### R3 coverage and acceptance scenarios
+
+R3 requires the capability to sign and verify every artifact type, not a separate signature on every artifact.
+The following matrix distinguishes the proposed GA publisher obligations from the ways to satisfy them.
+An approach that uses only direct signatures can meet R3 without implementing inheritance.
+
+| Tier | Artifact | Application Developer's GA obligation | Permitted evidence |
+|---|---|---|---|
+| 3 | Application Package | Mandatory | Direct publisher signature on the package manifest. |
+| 2 | Developer-published Helm chart or Compose component | Mandatory | Direct signature on the component manifest or index, or verified coverage from the signed Application Package. |
+| 1 | Developer-published container image | Recommended | Direct signature on the image manifest or index, or verified coverage from a signed component or Application Package. |
+| 1 | Upstream third-party container image | Outside the Application Developer's signing obligation | Assess any evidence required by operator policy separately. An exception is not verified coverage. |
+
+For inherited coverage, the verifier must establish both an unbroken digest chain to the exact artifact used and the upper-layer signer's authority to cover that artifact.
+This establishes the upper-layer signer's approval of the content, not an independent signature by the dependency's original publisher.
+
+| Test | Expected coverage result |
+|---|---|
+| [Sign by tag](#signing-by-tag) at each tier, then move the tag from digest A to B. | The original signature still covers A, not B. |
+| A signed package pins a component that pins an image. The signer is authorized for all three scopes and every digest matches. | A verifier supporting inheritance accepts coverage of the component and image without separate signatures. |
+| Replace a digest pin with a tag alone, or override the image with a different digest. | Reject inherited coverage across the broken link. Coverage of unaffected branches remains valid. |
+| All digests match, but the package signer lacks authority for the component's repository. | Reject inherited coverage of that component. A valid direct signature from an authorized component signer can independently satisfy its obligation. |
+
+In `fail` mode, return a hard failure if a required artifact lacks sufficient coverage after evaluating all eligible paths.
+Do not report an image as verified merely because its parent component passed verification; R10 addresses verification at runtime.
 
 ### R4 acceptance scenarios
 
