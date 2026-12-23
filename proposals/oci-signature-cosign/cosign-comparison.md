@@ -21,7 +21,7 @@ The working group should confirm these priorities before comparing candidates.
 
 | ID and priority | Outcome and reason | Observable acceptance condition |
 |---|---|---|
-| R1 · Mandatory | Authenticate both the content and the authorized supplier. A valid signature from the wrong supplier is insufficient. | In `fail` mode, accept the approved artifact. **Return a hard failure** if **any** of the following is true: (1) the artifact bytes have changed; (2) the signed digest differs from the selected artifact's digest; or (3) the signer is authorized only for another repository. |
+| R1 · Mandatory | Verify the selected artifact's integrity and authenticate its publisher against the applicable trust policy. | Return a hard failure for mandatory content-integrity failures in every mode. In `fail` mode, return a hard failure if the valid, authorized signatures do not satisfy the policy. Invalid, unrelated or unauthorized additional signatures neither count toward nor invalidate otherwise sufficient coverage. See [R1 acceptance scenarios](#r1-acceptance-scenarios). |
 | R2 · Mandatory | Conformant publishers and verifiers must support a common signing baseline so they can interoperate without prior agreement. Additional approaches are optional. | Publishers provide the required baseline coverage. Each verifier declares all supported approaches and verifies baseline-only artifacts under the baseline policy with appropriate trust. Two independent verifiers agree on baseline cases, including failures, without requiring another format. |
 | R3 · Mandatory | Define what a signature covers at each tier: Application Package, Helm chart or Compose component, and container image. [Signing by tag](#signing-by-tag) binds the signature to the digest of the OCI manifest or index the tag resolves to at signing time, not to the tag itself. | For each tier, identify the signer and evidence. Verify that the original signature covers the artifact selected by the tag only when the tag resolves to the signed digest. Claim inherited coverage only if a verified chain of digests binds the signed parent to that artifact. |
 | R4.1 · Mandatory | Enable the WFM and device to verify artifacts during deployment and return the result to the caller. | Distinguish successful, failed and skipped checks for each required artifact. Report failures with the severity specified by R8. |
@@ -32,6 +32,20 @@ The working group should confirm these priorities before comparing candidates.
 | R8 · Proposed mandatory | Distinguish verification from permission to deploy. Operators need controlled development exceptions without weakening production. | Report verified, failed and skipped outcomes separately. Return a hard failure for insufficient signature coverage in `fail`, a warning in `audit`, and `skipped` without signature checks in `skip`. No operator exception suppresses mandatory content-integrity checks. |
 | R9 · Recommended | Verify independently on the device. Central verification can reduce device cost but requires trusting the WFM. | In `fail` mode, an independent device verifier reports a hard failure for an unauthorized component even if the WFM approves it. Otherwise disclose reliance on the WFM. |
 | R10 · Recommended | Cover developer images at runtime. External images and runtime-controlled pulls may prevent universal enforcement. | Check the image actually used when supported; report an exception or lack of runtime enforcement separately from successful component verification. |
+
+### R1 acceptance scenarios
+
+Assume a required artifact, an authorized repository and no unrelated deployment restrictions.
+Unless stated otherwise, the verifier uses `fail` mode and the policy requires one authorized publisher signature covering the selected digest.
+
+| Evidence or condition | Expected outcome |
+|---|---|
+| One valid signature from an authorized publisher | Verified. |
+| The only valid signature is from a publisher authorized for another repository | Hard failure. |
+| No signature is present, or every signature is invalid or covers a different digest | Hard failure. |
+| A valid authorized signature plus an invalid, unrelated or unauthorized signature | Verified, regardless of the order in which the signatures are evaluated. |
+| The artifact bytes do not match the expected digest | Hard failure in `fail`, `audit` and `skip`, regardless of the signatures present. |
+| The policy also requires two distinct reviewer approvals, but only one is valid | Hard failure even if the publisher signature is valid. |
 
 ### R4 acceptance scenarios
 
