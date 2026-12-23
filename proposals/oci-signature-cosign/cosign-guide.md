@@ -75,28 +75,28 @@ A mutable tag without a committed digest, or an override to a different digest, 
 | 4. Check signed claims | Verify the DSSE signature and match its signed subject against the resolved digest. | The referrer points to the right artifact but the signed subject does not. |
 | 5. Establish signing time | Verify the bundled RFC 3161 timestamp over the DSSE signature using approved TSA trust and a trusted clock. | Timestamp is missing, untrusted, or in the future. |
 | 6. Authorize the signer | Validate the signing certificate path at the authenticated signing time, then match the exact authorized URI SAN for that scope. | The publisher's CA is approved, but this URI SAN is not authorized. |
-| 7. Deploy the verified object | Pass the evaluated digest onward and pull by that digest. Check the descriptor chain for a selected index child. | A later pull falls back to the original tag. |
+| 7. Hand off the result | Pass the result with its evaluated digest; never transfer that result to another digest. Check the descriptor chain for a selected index child. | A later pull falls back to the original tag. |
 
 For a verified result, at least one direct signature or inherited path must pass all applicable checks.
 Distinguish a missing signature, an untrusted signature and unavailable evidence in the report.
-Record the digest, mode, signature result, deployment decision, policy version and reason separately.
+Record the digest, mode, signature result, severity, policy version and reason separately from any deployment decision.
 
 #### Example: one artifact, two signing approaches
 
 A publisher attaches Cosign and Notary signatures to the same Application Package digest.
 Under the [coexistence rule](cosign.md#coexistence-of-signing-approaches), the operator chooses the eligible approaches independently of the publisher.
-The table assumes `enforce` mode, intact content and no other deployment restrictions.
+The table shows verifier outcomes in `fail` mode for intact content, not admission decisions.
 A check counts only if the verifier supports the approach and validates the complete signature against the applicable policy.
 
 | Successful checks for this digest | Default (Cosign) | Cosign or Notary | Cosign and Notary |
 |---|---|---|---|
-| Both | Allow | Allow | Allow |
-| Cosign only | Allow | Allow | Reject |
-| Notary only | Reject | Allow | Reject |
-| Neither | Reject | Reject | Reject |
+| Both | Verified | Verified | Verified |
+| Cosign only | Verified | Verified | Hard failure |
+| Notary only | Hard failure | Verified | Hard failure |
+| Neither | Hard failure | Hard failure | Hard failure |
 
 Record which approach passed.
-A Notary-only result can authorize a deployment under an explicit alternative policy, but it does not prove publisher conformance to the Cosign baseline.
+A Notary-only result can satisfy the signature checks under an explicit alternative policy, but it does not prove publisher conformance to the Cosign baseline.
 Two formats do not necessarily imply two independent signers.
 See [signing identities and trust models](cosign-comparison.md#signing-identities-and-trust-models) for how to distinguish a developer, a release workflow and an independent approver.
 
@@ -105,8 +105,9 @@ See [signing identities and trust models](cosign-comparison.md#signing-identitie
 An operator requires the publisher's signature **and** approvals from at least two of five authorized reviewers for the same container image digest.
 The publisher does not count toward the reviewer threshold.
 Two signatures from one reviewer, even in different formats, count as one approval.
-The admission controller needs a trusted mapping from each reviewer's credentials to a distinct identity, including during key rotation.
-If it cannot establish two distinct reviewers, it cannot authorize deployment under `enforce`.
+The verifier needs a trusted mapping from each reviewer's credentials to a distinct identity, including during key rotation.
+If it cannot establish two distinct reviewers, it returns a hard failure in `fail` mode.
+The following Kubernetes admission controller is an example of an external integration, not part of the signing specification.
 
 Connaisseur v3.14.1 illustrates how Kubernetes admission tooling can implement this pattern.
 Its [Cosign validator](https://github.com/sse-secure-systems/connaisseur/blob/v3.14.1/docs/validators/sigstore_cosign.md#multi-signature-verification) supports a `threshold` across configured trust roots and a `required` set.
@@ -129,21 +130,22 @@ A verifier that implements only Notary does not conform to the Margo signing pro
 
 Before onboarding a new supplier, check the formats supported by the WFM and any independently verifying devices.
 If the supplier publishes only the baseline, the verifier can verify that signature, but it does not satisfy the configured Notary-only policy.
-In `enforce` mode deployment stops until the supplier adds the agreed coverage or the operator explicitly changes the policy to accept Cosign.
+In `fail` mode the verifier returns a hard failure until the supplier adds the agreed coverage or the operator explicitly changes the policy to accept Cosign.
 This is not a reason to switch automatically to `skip`.
 
-### 3.2 Choosing an enforcement mode during transition and at GA
+### 3.2 Choosing how to report signature failures during transition and at GA
 
 Consider the same intact but unsigned Application Package in three environments.
-In production, the default `enforce` mode rejects it.
-An operator can configure `audit` for an integration device group to run the checks, report `failed`, and allow deployment.
+In production, the default `fail` mode returns a hard failure to the caller.
+An operator can configure `audit` for an integration device group to run the same checks but report the failure as a warning.
+Both modes record the signature result as `failed`; neither decides whether the workload is admitted.
 For an isolated development device, the operator can explicitly configure `skip` to omit signature checks and report `skipped`.
 Neither exception makes the package signed or changes the publisher's obligations.
 
 Configure these exceptions through operator management, not in the application or Desired State.
 A development label supplied by the publisher cannot relax production policy.
-In every mode, keep the digest handoff and mandatory OCI integrity checks: a manifest, index or required layer that fails its expected digest check still blocks deployment.
-See [Cosign draft §4](cosign.md#signature-enforcement-modes).
+In every mode, keep the digest handoff and mandatory OCI integrity checks: a manifest, index or required layer that fails its expected digest check produces a hard failure.
+See [Cosign draft §4](cosign.md#signature-checks-and-failure-reporting).
 
 ## 4. PKI deployment models
 
@@ -184,7 +186,7 @@ A passing baseline signature is not evidence of eIDAS qualification or CRA compl
 
 Treat publisher material as input to operator onboarding.
 Apply policy and trust updates through device management, not through Desired State.
-Do not silently accept expired trust information for a required artifact under enforcing policy.
+Do not silently accept expired trust information for a required artifact in `fail` mode.
 A disconnected verifier cannot learn of new revocation or compromise before trusted updates reach it; a timestamp does not solve that problem.
 
 ### 4.6 Verifying Rekor evidence in an air-gapped environment
@@ -211,7 +213,7 @@ Operators who only verify imported releases do not need to host a log.
 **Offline acceptance check:** Block external access and verify a release with complete evidence.
 Repeat with a missing proof and with an untrusted checkpoint.
 Neither case should report verified inclusion.
-If operator policy requires inclusion, apply the configured enforcement mode; if not, report the optional check separately from baseline verification.
+If operator policy requires inclusion, apply the configured verification mode; if not, report the optional check separately from baseline verification.
 See [Sigstore's log verification implementation](https://github.com/sigstore/sigstore-go/blob/v1.1.4/pkg/verify/tlog.go) and the [comparison of signing and verification dependencies](cosign-comparison.md#optional-keyless-signing-and-transparency-evidence).
 
 ## 5. Publisher signing material examples

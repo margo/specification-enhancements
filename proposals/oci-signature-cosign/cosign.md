@@ -58,13 +58,15 @@ A mandatory signing **strategy** for a tier does not mean every artifact in that
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | R1–R2: Authenticate the authorized publisher and the selected content across vendors | §§3–5 Signed binding, identity and trust; §9 independent verification                     |
 | R3: Define coverage for packages, Helm/Compose components and container images       | §§2 and 7 Direct and inherited coverage, image and runtime limits                         |
-| R4: Explain how the WFM and device verify and deploy the same artifact               | §§4 and 6 Verification, digest handoff and actor obligations                              |
+| R4.1–R4.2: Bind each verification result to the exact artifact evaluated by the WFM or device | §§4 and 6 Verification, digest handoff and actor obligations |
 | R5: Preserve artifact identity and verification evidence during replication          | §§4–5 Discovery, mirror authorization and evidence transfer; §9 mirror tests              |
 | R6: Define trust anchors, supporting infrastructure and management responsibilities  | §5 Signing material, local trust, timestamping and provisioning boundary                  |
-| R7–R8: Support disconnected operation and explicit deployment decisions              | §§4–5 Enforcement, reporting and trust freshness; offline lifecycle decisions remain open |
+| R7–R8: Support disconnected operation and explicit verification outcomes | §§4–5 Verification modes, reporting and trust freshness; offline lifecycle decisions remain open |
 
 **Scope boundary:** Publisher signing material and trust policy are provisioned over an operator / device-management channel distinct from the Margo Management Interface.
 The device-management protocol and signing of Desired State itself are outside this SUP.
+Admission controllers, deployment authorization and runtime enforcement are also **out of scope**.
+This SUP defines what a verifier checks and reports, not how a consuming system decides whether to admit a workload.
 Agreement on these exclusions should be confirmed with the TWG.
 
 ## Why this proposal chooses Cosign
@@ -142,7 +144,7 @@ A verifier that implements only an alternative approach does not conform to this
 
 **Operator policy.**
 Publisher conformance and the operator's deployment decision are distinct.
-For **each required artifact** in `enforce` mode, the verifier **MUST successfully verify at least one signature** providing direct or inherited coverage under an operator-authorized approach before permitting deployment.
+For **each required artifact**, the verifier **MUST successfully verify at least one signature** providing direct or inherited coverage under an operator-authorized approach before reporting `verified`.
 A signature on an unrelated artifact does not count.
 
 By default, only the §3 baseline counts.
@@ -157,13 +159,13 @@ If a specifically required approach is unsupported or cannot be verified, the po
 #### Optional signer thresholds
 
 Operators **MAY** require approvals from specific signers or roles, a minimum number of distinct authorized signers (for example, three of five), or both.
-This is an admission policy independent of the signature format.
+This verification policy is independent of the signature format and can supply a result to an external admission controller.
 It adds to, and **MUST NOT** replace, the applicable publisher and verification requirements.
 Implementations need not support threshold policies to conform to this proposal.
 
 When evaluating a threshold, the verifier **MUST** count only approvals that provide verified coverage of the same artifact digest under the applicable policy.
 It **MUST** count each authorized identity at most once, even if that identity signs with multiple keys, certificates or formats.
-If a required threshold cannot be evaluated or is not met, the policy fails: `enforce` blocks deployment and `audit` reports the failure.
+If a required threshold cannot be evaluated or is not met, the verifier reports a hard failure in `fail` mode and a warning in `audit` mode.
 In `skip`, no threshold is evaluated or reported as satisfied.
 See the [admission control example](cosign-guide.md#example-threshold-based-admission-control).
 
@@ -210,26 +212,37 @@ This evidence supplements, rather than replaces, trusted timestamp and publisher
 
 ### 4. Verification
 
-#### Signature enforcement modes
+#### Signature checks and failure reporting
 
-Operators can select a signature enforcement mode independently of the specification release stage.
+The verification profile defines which checks apply and what constitutes valid signature coverage.
+The operator selects how the verifier reports insufficient coverage, independently of the specification release stage.
+`fail` and `audit` differ only in failure reporting; `skip` explicitly omits signature verification rather than changing the severity of a result.
 The same modes apply during transition and at GA.
 The environments below are examples, not automatic exceptions.
 
-| Mode                | Signature verification                   | Effect on deployment                                                                         | Typical use                     |
-| ------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------- |
-| `enforce` (default) | Perform all applicable signature checks. | Deny authorization or abort deployment if required coverage cannot be verified.              | Production                      |
-| `audit`             | Perform the same checks as `enforce`.    | Report any failure but do not block deployment on that failure alone.                        | Integration, testing, migration |
-| `skip`              | Do not perform signature checks.         | Allow deployment as far as signature policy is concerned and report verification as skipped. | Development, laboratory         |
+| Mode | Signature verification | Result when required signature coverage is not established | Typical use |
+|---|---|---|---|
+| `fail` (default) | Perform all applicable signature checks. | Return `failed` as a hard failure to the caller. | Production |
+| `audit` | Perform the same checks as `fail`. | Report `failed` as a warning. | Integration, testing, migration |
+| `skip` | Do not perform signature checks. | Report `skipped`, not success. | Development, laboratory |
 
-The default **MUST** be `enforce`.
+A **hard failure** means the verifier **MUST** return an unsuccessful verification outcome to the caller; a log entry alone is insufficient.
+A warning **MUST** expose the failed signature check without making that failure alone a hard error.
+The caller decides how to act on the result, even when the same WFM or device performs both functions.
+Notary Project distinguishes [verification levels from validation actions](https://github.com/notaryproject/specifications/blob/v1.1.0/specs/trust-store-trust-policy.md#L203-L223).
+For example, the `strict` level assigns the `enforce` action to all applicable validations.
+Margo's `fail` is comparable to `enforce` in its effect on the caller: a failed requirement makes the overall verification unsuccessful, not merely logged.
+Unlike a Notary action on an individual validation, `fail` applies to the result of evaluating the required signature coverage as a whole.
+
+The default **MUST** be `fail`.
 Only an authorized operator **MAY** explicitly configure `audit` or `skip`, scoped to repositories, devices, device groups, deployment environments, or a combination of these.
-If no unambiguous, authorized mode applies, the verifier **MUST** use `enforce`.
+If no unambiguous, authorized mode applies, the verifier **MUST** use `fail`.
 Verifiers **MUST NOT** allow an application publisher or workload payload, including Desired State, to select or relax the mode.
 Scope membership must come from operator-controlled policy, not a workload's assertion that it is for development.
 
 All modes **MUST** preserve mandatory OCI content-integrity checks, including expected digest and descriptor checks.
-A content-integrity failure **MUST** block deployment even in `audit` or `skip`.
+A mandatory content-integrity failure **MUST** be returned as a hard failure in every mode, even when signature verification is skipped.
+No signature mode waives an existing requirement to reject content that fails an OCI integrity check.
 An allowed deployment is not proof of signature verification.
 A verifier **MUST NOT** report failed or skipped checks as successful or use a skipped or failed upper-layer signature to establish inherited coverage under §2.
 
@@ -237,7 +250,7 @@ A verifier **MUST NOT** report failed or skipped checks as successful or use a s
 
 Determine the mode for the artifact and deployment context before evaluating signature evidence.
 In `skip`, omit steps 2–3, not the integrity checks, digest handoff or reporting.
-In `enforce` and `audit`, apply the same criteria for direct and inherited coverage.
+In `fail` and `audit` modes, apply the same criteria for direct and inherited coverage.
 
 1. Resolve the artifact reference to a digest and verify the digest of the selected OCI manifest or index.
    If an expected digest was supplied, require a match.
@@ -253,12 +266,13 @@ In `enforce` and `audit`, apply the same criteria for direct and inherited cover
    For each alternative evaluated, apply its complete verification profile, including signed target binding and scoped signer authorization.
    Do not combine partial checks from different signatures.
    For inherited coverage, also verify the digest path and signer authorization defined in §2.
-   In `audit`, evaluate the same minimum and any additional policy requirements as in `enforce`, but report failure without blocking on signature policy alone.
-4. Use the verified digest for every subsequent handoff and pull of that artifact.
-   Do not resolve the original tag again.
-   If an actor cannot preserve the verified identity to the point of use, it **MUST NOT** report enforced verification for that path.
-5. Apply the selected mode before authorizing deployment or using the artifact.
-   Record the digest, mode, signature result (`verified`, `failed` or `skipped`), deployment decision, policy version and reason separately.
+4. Pass the evaluated digest with the result at every handoff.
+   A verifier **MUST NOT** attribute a result for digest A to digest B, even if both were selected by the same tag at different times.
+   If the artifact selected for use changes, it requires its own evaluation before it can be reported as verified.
+   If correspondence with the evaluated digest cannot be established, required signature coverage is unproven; report the outcome according to the selected mode.
+5. Return the result to the caller before the deployment decision.
+   Report the artifact digest (if known), mode, signature result (`verified`, `failed` or `skipped`), outcome severity, policy version and reason separately from any deployment decision.
+   If the digest cannot be established, identify the attempted reference and report the reason; never report `verified`.
    Identify which approaches satisfied the policy and distinguish baseline verification from alternative verification.
    Missing coverage, an unauthorized signer, unavailable evidence or stale required trust material are verification failures, not reasons to switch modes.
    Allocation of a standard Margo verification-failure status code is deferred.
@@ -291,7 +305,7 @@ The operator must explicitly authorize mirror scope rather than trusting all loc
 The signer needs access to its signing key and a TSA at signing time; these may be internal services.
 The disconnected verifier needs the carried evidence, provisioned trust, policy, and a trusted clock, not a connection to the TSA or public Sigstore.
 It cannot learn about new revocations or compromises until the operator supplies updated trusted information.
-In enforcing mode, missing or stale trust information required by policy fails closed.
+In `fail` mode, missing or stale trust information required by policy produces a hard failure.
 A timestamp does not prove an absence of compromise or confer legal qualification.
 
 ### 6. Conformance actors and obligations
@@ -301,12 +315,12 @@ A timestamp does not prove an absence of compromise or confer legal qualificatio
 | Application Developer | Sign the Application Package directly and provide direct or inherited signature coverage for publisher-distributed Helm and Compose OCI components (§2). | **SHOULD** | **MUST**                 |
 | Application Developer | Provide direct or inherited signature coverage for container images directly published by the application publisher (§2).                                | **SHOULD** | **SHOULD**               |
 | Verifier provider     | Implement baseline verification and declare all supported signing approaches (§2).                                                                       | **MUST**   | **MUST**                 |
-| WFM                   | Implement signature verification and apply the §4 modes before authorizing deployment.                                                                   | **SHOULD** | **MUST**                 |
+| WFM                   | Implement signature verification and apply the §4 modes before the deployment decision.                                                                   | **SHOULD** | **MUST**                 |
 | WFM Client            | Independently implement and apply §4 to artifacts it fetches or deploys, before using them.                                                              | **MAY**    | **SHOULD**               |
 
 The verifier requirements apply whenever an actor implements a verifier, independently of when that actor is required to provide one.
 At GA, the WFM **MUST** support all three modes.
-Mandatory implementation does not mean mandatory enforcement in every environment.
+Mandatory implementation does not require using `fail` in every environment.
 An operator's decision to allow deployment in `audit` or `skip` does not waive the publisher's signing obligations in §2 or make an uncovered artifact conformant.
 It does not turn the recommendation to cover publisher images into a universal image-signing mandate.
 
@@ -319,7 +333,7 @@ It does not turn the recommendation to cover publisher images into a universal i
    Compose archive layer-integrity verification still applies independently of publisher signature verification.
 2. **WFM Client cannot necessarily interpose on image pulls.**
    The profile does not claim that WFM Clients can intercept arbitrary container-engine pulls.
-   A runtime adapter that enforces image policy must ensure that the image actually pulled is the one evaluated.
+   Runtime admission is outside this SUP; a component verification result is not evidence that the runtime checked each image it pulled.
 3. **Publisher signing material distribution is a device-management concern.**
    This SUP defines the plane boundary, not the protocol for automatic provisioning.
 4. **No machine-readable "declared-unsigned" mechanism.**
@@ -338,10 +352,11 @@ Include:
 
 - Successful offline verification of a private-PKI, timestamped signature, with no public Sigstore network access and no Rekor/SCT evidence.
   Include an intermediate CA and expiry-after-signing case.
-- In `enforce`, rejection of required content with no valid signature coverage, wrong digest, mismatched referrer association, wrong SAN, untrusted CA, untrusted or missing TSA evidence, and a timestamp outside certificate validity.
+- In `fail` mode, expect a hard failure when no eligible signature establishes required coverage.
+  Test wrong digest, mismatched referrer association, wrong SAN, untrusted CA, untrusted or missing TSA evidence, and a timestamp outside certificate validity separately.
 - During transition and at GA, exercise the same intact but unsigned Application Package in all three modes.
-  With no override, expect rejection and `failed`; in `audit`, allow and report `failed`; in `skip`, allow and report `skipped` without signature checks.
-  Repeat with an OCI content digest mismatch and require rejection in every mode.
+  With no override, expect `failed` as a hard failure; in `audit`, expect `failed` as a warning; in `skip`, expect `skipped` without signature checks.
+  Repeat with an OCI content digest mismatch and require a hard integrity failure in every mode.
   Confirm that a scoped development exception does not apply to production and that publisher or workload requests to relax enforcement have no effect.
 - Acceptance of unsigned lower-layer artifacts through a verified three-layer digest chain without separate signatures.
   Reject inherited coverage for a tag-only edge, mismatched digest, unauthorized upper-layer signer, or image override not committed by the chain; test direct signature coverage independently for a branch where inherited coverage fails.
@@ -349,17 +364,19 @@ Include:
   A valid baseline plus an unsupported optional signature passes the default policy.
   A valid Notary signature alone fails the default policy but can satisfy an explicit Cosign-or-Notary policy.
   Neither signature alone satisfies a Cosign-and-Notary policy.
-  In `enforce`, reject if any required artifact lacks a verified, eligible signature even when another artifact passes.
+  In `fail` mode, return a hard failure if any required artifact lacks verified coverage even when another artifact passes.
 - Check each verifier's declared approaches and verify a valid baseline-only package under the default policy with appropriate trust.
   A Notary-only implementation fails verifier conformance.
-  In `enforce`, a dual-format verifier configured to require only Notary rejects the baseline-only package and accepts an authorized dual-signed package.
+  In `fail` mode, a dual-format verifier configured to require only Notary returns a hard failure for the baseline-only package and verifies an authorized dual-signed package.
   Switching back to the default policy restores acceptance of the baseline-only package without changing the implementation.
   A publisher offering only Notary coverage fails the mandatory publishing baseline even if operator policy permits deployment.
 - Round trips against native OCI Referrers API and OCI fallback, including a paginated result, digest-preserving mirroring, and a mirror missing the signature.
   Test both a manifest and an index with a selected platform child.
 - Verify `sha256` target support and rejection of an unsupported or policy-disallowed target digest algorithm.
   Before claiming support for another algorithm, demonstrate artifact publication, signing, referrer discovery, mirroring, and verification end to end with that algorithm.
-- Rejection of tag movement between verification and use, rejection in `enforce` on stale required trust information, and preservation of trust when a WFM attempts to supply replacement roots through the workload interface.
+- Move a tag from digest A to B after verification.
+  Confirm that A's result still applies only to A and that B is never reported as verified without its own successful evaluation.
+- Check for a hard failure in `fail` on stale required trust information and preservation of trust when a WFM attempts to supply replacement roots through the workload interface.
 
 Evaluate verifier footprint on representative devices before tightening device-side obligations.
 This draft does not claim that external demos, tool defaults, or eIDAS/CRA compliance establish Margo conformance.
@@ -369,7 +386,7 @@ This draft does not claim that external demos, tool defaults, or eIDAS/CRA compl
 No existing API or artifact format is changed.
 The proposal introduces new signing and verification conformance requirements.
 At GA, publishers must provide the specified signature coverage, and WFMs must implement verification.
-Under the default `enforce` mode, previously deployable unsigned or unverifiable artifacts will be rejected.
+Under the default `fail` mode, artifacts without required signature coverage produce a hard verification failure, not a deployment decision.
 Operators can explicitly configure `audit` or `skip` modes during migration.
 
 ## Alternatives considered
@@ -385,8 +402,8 @@ See the [technology selection assessment](cosign-comparison.md) for the requirem
 | PR #100 requirement or selection argument                                         | Cosign/Sigstore proposal and remaining differences                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | OCI-native signing for Margo artifacts, including registry replication            | §§2–4 cover the same artifact tiers with detached Sigstore bundles bound to the target digest. §5 requires a mirror to preserve both the target and discoverable signature evidence; preserving the digest alone is not enough.                                                                                                                                                                                         |
-| A common verification workflow and conformance obligations for WFM and WFM Client | §§4 and 6 define verification, failure outcomes and phased actor obligations, and require the verified digest to be carried through to deployment. As in PR #100, GA independent client verification is recommended rather than mandatory; central enforcement therefore trusts the WFM.                                                                                                                                |
-| Configurable trust policy and publisher signing material                          | §5 covers repository-scoped publisher authorization, operator-approved private CA and TSA trust, and out-of-band provisioning. The draft uses an exact URI SAN instead of Notary's X.509 subject-DN matching. §4 defines Margo's own `enforce`, `audit` and `skip` modes; their behavior is not defined by Notary's similarly named levels or policy-file format.                                                       |
+| A common verification workflow and conformance obligations for WFM and WFM Client | §§4 and 6 define verification, failure outcomes and phased actor obligations, and require each verification result to be bound to the evaluated digest. As in PR #100, GA independent client verification is recommended rather than mandatory; central verification therefore trusts the WFM.                                                                                                                                |
+| Configurable trust policy and publisher signing material                          | §5 covers repository-scoped publisher authorization, operator-approved private CA and TSA trust, and out-of-band provisioning. The draft uses an exact URI SAN instead of Notary's X.509 subject-DN matching. §4 defines Margo's own `fail`, `audit` and `skip` modes; their behavior is not defined by Notary's similarly named levels or policy-file format.                                                       |
 | Enterprise PKI and operation without public internet access                       | §§3 and 5 propose managed-key signing with a private CA, carried timestamp evidence and locally provisioned trust. Public Fulcio, Rekor and certificate-transparency evidence are not required in this profile. PR #100's objection to public-keyless Cosign does not rule out this mode. A TSA must be reachable when obtaining a timestamp; offline revocation and trust freshness still need defined decision rules. |
 | Certificate expiry and trusted signing time                                       | Both approaches can validate RFC 3161 evidence. PR #100's strict baseline accepts an otherwise valid signature while the signing certificate is current and requires usable timestamp evidence after expiry. This draft requires a timestamp on every baseline signature, which adds a signing-time dependency. That is a profile choice, not a Cosign limitation.                                                      |
 | A common cryptographic baseline aligned with MIAF                                 | Both proposals specify a mandatory baseline. PR #100 requires P-256/SHA-256 and RSA-PSS/SHA-256 with an RSA modulus of at least 3072 bits; this draft requires P-256/SHA-256 only. If RSA-PSS support is a Margo requirement, this is a gap. DSSE instead of COSE/JWS is a wire-format difference, not a feature gap by itself.                                                                                         |
