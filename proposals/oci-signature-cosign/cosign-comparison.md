@@ -23,8 +23,8 @@ The working group should confirm these priorities before comparing candidates.
 |---|---|---|
 | R1 · Mandatory | Authenticate both the content and the authorized supplier. A valid signature from the wrong supplier is insufficient. | In `enforce` mode, accept the approved artifact. **Reject** deployment if **any** of the following is true: (1) the artifact bytes have changed; (2) the signed digest differs from the selected artifact's digest; or (3) the signer is authorized only for another repository. |
 | R2 · Mandatory | Conformant publishers and verifiers must support a common signing baseline so they can interoperate without prior agreement. Additional approaches are optional. | Publishers provide the required baseline coverage. Each verifier declares all supported approaches and verifies baseline-only artifacts under the baseline policy with appropriate trust. Two independent verifiers agree on baseline cases, including failures, without requiring another format. |
-| R3 · Mandatory | Define how packages, Helm charts, Compose components and images are signed or covered. A package label alone says nothing about runtime images. | For each tier, identify the signer, evidence and limits of coverage. A mutable image reference never counts as a verified image. |
-| R4 · Mandatory | Define WFM and device verification and preserve the approved object's identity through deployment. A tag can move after authorization. | Disclose which actor verifies. If a tag moves from A to B after approval, use A or refuse the deployment, never silently deploy B. |
+| R3 · Mandatory | Define what a signature covers at each tier: Application Package, Helm chart or Compose component, and container image. [Signing by tag](#signing-by-tag) binds the signature to the digest of the OCI manifest or index the tag resolves to at signing time, not to the tag itself. | For each tier, identify the signer and evidence. Verify that the original signature covers the artifact selected by the tag only when the tag resolves to the signed digest. Claim inherited coverage only if a verified chain of digests binds the signed parent to that artifact. |
+| R4 · Mandatory | Define who verifies the artifact and how the WFM and device preserve the approved digest through deployment. A tag can select a release, but its registry mapping can change after approval. | Approve digest A, then move the tag to digest B. Verify that the device deploys A or refuses deployment. Even a valid signature on B does not authorize substituting it for A without a new approval. |
 | R5 · Mandatory | Preserve verification after registry replication so operators can use local copies. | Accept an unchanged artifact with its evidence at an approved mirror. Detect missing evidence and reject an unauthorized mirror in enforcing mode. |
 | R6 · Mandatory | Identify required services, trust inputs and their owners. A publisher or workload cannot grant itself trust. | Document publisher and operator setup, including any shared infrastructure. A workload cannot install a replacement trust anchor or relax enforcement. |
 | R7 · Proposed mandatory | Verify in a disconnected environment without public services. Stale trust can otherwise yield an unsafe or inconsistent result. | With public access blocked, verify locally and apply agreed rules for expired credentials, unavailable revocation status and stale publisher or TSA trust. |
@@ -81,6 +81,18 @@ The [Notary workflow](https://github.com/notaryproject/specifications/blob/v1.1.
 The Cosign draft discovers a [Sigstore bundle referrer](https://github.com/sigstore/cosign/blob/v3.0.4/specs/BUNDLE_SPEC.md) and checks the algorithm and digest in the [signed in-toto statement](https://github.com/sigstore/cosign/blob/v3.0.4/cmd/cosign/cli/sign/sign.go#L157-L208).
 The OCI `subject` helps find the evidence; it does not authenticate the target.
 The two formats are not interchangeable.
+
+### Signing by tag
+
+“Signing a tag” is shorthand for signing the artifact the tag identifies at that moment.
+For example, if `pump-monitor:1.0` resolves to digest **A** at signing time, the signature covers the manifest or index identified by **A**.
+If the registry later reassigns `1.0` to digest **B**, the original signature still covers **A**, but it cannot verify **B**.
+What changes is which artifact the tag selects, not the validity of the signature on **A**.
+
+Signing a parent artifact that merely contains the text `pump-monitor:1.0` is different: the signature protects that text but does not bind the parent to either image digest.
+This is why R3 asks which content is covered and R4 asks how the approved digest reaches the device.
+
+### Dependency coverage
 
 **Which artifacts need separate signatures?** PR #100 calls for signatures on the publisher's Application Package and deployment components at GA.
 The [Cosign draft, §2](cosign.md#2-signing-obligations), also allows a verified upper-layer signature to cover a lower layer.
