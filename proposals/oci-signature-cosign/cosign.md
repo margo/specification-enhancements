@@ -127,9 +127,8 @@ Upstream third-party container images are outside the publisher signing obligati
 
 #### Coexistence of signing approaches
 
-Margo keeps the ecosystem open by requiring a common publishing baseline, not by making one signing technology exclusive.
-Consumers can choose broad interoperability or limit their verifier to a signing approach agreed with participating publishers.
-That choice limits the consumer's reach, not what the publisher makes available to others.
+Margo requires a common signing and verification baseline so publishers and verifiers share a signature format without prior agreement.
+This guarantees a common capability, not automatic trust in a publisher or permission to deploy.
 
 **Publishers.**
 Publishers **MUST** provide Cosign/Sigstore coverage wherever the signing obligations above require it, directly or through a signed upper layer as applicable.
@@ -137,25 +136,19 @@ They **MAY** also attach signatures in other formats to the same OCI target dige
 A private agreement to use another approach does not waive the publishing baseline.
 
 **Verifiers.**
-A conformant verifier **MUST** implement at least one signing approach and declare its supported approaches and interoperability scope:
+Every Margo-conformant artifact signature verifier **MUST** implement the §3 Cosign/Sigstore baseline without requiring support for another signing approach.
+Verifiers **MAY** implement additional approaches and **MUST** declare all approaches they support.
+A verifier that implements only an alternative approach does not conform to this signing profile, even if it interoperates with participating publishers by agreement.
 
-- **General-purpose verifiers MUST** support the §3 Cosign/Sigstore baseline and **MAY** support additional approaches.
-  No prior agreement with the publisher is needed to share a signature format.
-- **Subecosystem verifiers MAY** implement an agreed alternative instead of the baseline.
-  Before adoption, the verifier provider **MUST** disclose to the operator which alternative is required and that artifacts carrying only baseline coverage cannot be verified by that implementation.
-  Such a verifier **MUST NOT** claim ecosystem-wide signing interoperability.
-
-The exception concerns format support only.
-Section 3 defines the Cosign baseline, not the alternative's wire format.
-The verification, authorization, integrity and reporting obligations in §4 still apply.
-An alternative-only verifier needs explicit operator authorization for its agreed approach; lack of baseline support never selects an alternative or relaxes enforcement automatically.
-
+**Operator policy.**
 Publisher conformance and the operator's deployment decision are distinct.
 For **each required artifact** in `enforce` mode, the verifier **MUST successfully verify at least one signature** providing direct or inherited coverage under an operator-authorized approach before permitting deployment.
 A signature on an unrelated artifact does not count.
 
 By default, only the §3 baseline counts.
 An operator **MAY** explicitly authorize alternatives for a scope, for example Cosign **or** Notary, or require multiple approaches, for example Cosign **and** Notary.
+An operator **MAY** also require only an agreed alternative for that scope, such as Notary alone.
+Such a policy restricts which signatures count for deployment; it **MUST NOT** remove the implementation's ability to verify baseline signatures under a baseline policy.
 The policy **MUST** identify eligible approaches and their verification rules before evaluating signatures.
 Neither the presence of another signature nor failure of a baseline check authorizes an automatic fallback.
 Unsupported or invalid signatures do not count and **MUST NOT** by themselves invalidate otherwise sufficient coverage.
@@ -306,11 +299,12 @@ A timestamp does not prove an absence of compromise or confer legal qualificatio
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------ |
 | Application Developer | Sign the Application Package directly and provide direct or inherited signature coverage for publisher-distributed Helm and Compose OCI components (§2). | **SHOULD** | **MUST**                 |
 | Application Developer | Provide direct or inherited signature coverage for container images directly published by the application publisher (§2).                                | **SHOULD** | **SHOULD**               |
-| Verifier provider     | Declare supported approaches and interoperability scope, including any subecosystem limitation (§2).                                                     | **MUST**   | **MUST**                 |
+| Verifier provider     | Implement baseline verification and declare all supported signing approaches (§2).                                                                       | **MUST**   | **MUST**                 |
 | WFM                   | Implement signature verification and apply the §4 modes before authorizing deployment.                                                                   | **SHOULD** | **MUST**                 |
 | WFM Client            | Independently implement and apply §4 to artifacts it fetches or deploys, before using them.                                                              | **MAY**    | **SHOULD**               |
 
-At GA, the WFM **MUST** support all three modes regardless of its declared verifier scope.
+The verifier requirements apply whenever an actor implements a verifier, independently of when that actor is required to provide one.
+At GA, the WFM **MUST** support all three modes.
 Mandatory implementation does not mean mandatory enforcement in every environment.
 An operator's decision to allow deployment in `audit` or `skip` does not waive the publisher's signing obligations in §2 or make an uncovered artifact conformant.
 It does not turn the recommendation to cover publisher images into a universal image-signing mandate.
@@ -355,10 +349,11 @@ Include:
   A valid Notary signature alone fails the default policy but can satisfy an explicit Cosign-or-Notary policy.
   Neither signature alone satisfies a Cosign-and-Notary policy.
   In `enforce`, reject if any required artifact lacks a verified, eligible signature even when another artifact passes.
-- Check a Notary-only verifier's scope disclosure.
-  In `enforce`, it rejects a baseline-only package, accepts a dual-signed package under an explicit Notary policy when all checks pass, and rejects that same package under the default Cosign policy.
-  A general-purpose verifier can verify the baseline on both packages.
-  A publisher offering only Notary coverage fails the mandatory publishing baseline even if the subecosystem accepts the package.
+- Check each verifier's declared approaches and verify a valid baseline-only package under the default policy with appropriate trust.
+  A Notary-only implementation fails verifier conformance.
+  In `enforce`, a dual-format verifier configured to require only Notary rejects the baseline-only package and accepts an authorized dual-signed package.
+  Switching back to the default policy restores acceptance of the baseline-only package without changing the implementation.
+  A publisher offering only Notary coverage fails the mandatory publishing baseline even if operator policy permits deployment.
 - Round trips against native OCI Referrers API and OCI fallback, including a paginated result, digest-preserving mirroring, and a mirror missing the signature.
   Test both a manifest and an index with a selected platform child.
 - Verify `sha256` target support and rejection of an unsupported or policy-disallowed target digest algorithm.

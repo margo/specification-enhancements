@@ -118,16 +118,18 @@ Its [Notation validator](https://github.com/sse-secure-systems/connaisseur/blob/
 This is a limitation of that integration, not of Notary signatures.
 The example concerns Kubernetes image admission, not verification of Margo packages, Compose components or the complete §3 profile.
 
-#### Example: a Notary-only verifier
+#### Example: a Notary-only policy
 
 An application consumer and its suppliers agree to use Notation.
 The suppliers keep publishing the required Cosign coverage and add Notary signatures.
 Other consumers can use Cosign without joining the agreement.
-The consumer can choose a conformant Notary-only verifier if its provider discloses the limitation before adoption and the operator explicitly authorizes Notary for the scope.
+The operator configures a verifier that supports both formats to accept only Notary signatures for this scope.
+The verifier remains conformant because it still implements Cosign verification and declares both approaches.
+A verifier that implements only Notary does not conform to the Margo signing profile.
 
 Before onboarding a new supplier, check the formats supported by the WFM and any independently verifying devices.
-If the supplier publishes only the baseline, its package may be conformant but the Notary-only verifier cannot verify it.
-In `enforce` mode deployment stops until the supplier adds the agreed coverage or the operator adds a compatible verifier and authorizes its use.
+If the supplier publishes only the baseline, the verifier can verify that signature, but it does not satisfy the configured Notary-only policy.
+In `enforce` mode deployment stops until the supplier adds the agreed coverage or the operator explicitly changes the policy to accept Cosign.
 This is not a reason to switch automatically to `skip`.
 
 ### 3.2 Choosing an enforcement mode during transition and at GA
