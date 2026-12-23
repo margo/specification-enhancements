@@ -190,7 +190,9 @@ With inherited coverage, the parent pin must also be updated and coverage re-est
 [PR #100, §6](https://github.com/javatask/specification-enhancements/blob/91ed4104dd6ad3e5c15a439010986eb47befebaf/proposals/oci-signature/sup-03-oci-signature.md#L159-L170) and the [Cosign draft, §6](cosign.md#6-conformance-actors-and-obligations), both give the WFM the stronger GA obligation.
 Independent WFM Client verification is recommended, not mandatory.
 This lets constrained devices rely on central verification, but that deployment model trusts the WFM.
-Keeping roots outside the workload channel does not protect a device from an untrusted WFM if the device never uses those roots.
+Separating artifact-signing trust management from workload management prevents the WFM from unilaterally modifying the device's trust configuration.
+However, this separation only provides protection against an untrusted WFM if the device independently verifies artifact signatures using its own trust configuration.
+Independent verification enables the device to detect unauthorized artifacts; preventing their deployment is outside the scope of this proposal.
 
 Suppose the WFM verifies digest **A** and the publisher moves the tag to **B** before the device pulls.
 The Cosign draft requires the WFM to pass the evaluated digest with its verification result.
