@@ -24,18 +24,49 @@ This SUP fulfills the requirements in [TWG Feature #201](https://github.com/marg
 
 ## Technical proposal
 
-
-
 The `Application Description` contains a `version` attribute in the `metadata` section.
 This `version` attribute does not follow any conventions, hence it is difficult to identify if an app version precedes or supersedes a running app version.
 
-This SUP introduces an optional parameter-group in the `metadata` called `upgradeInfo`.
-This allows the Application Supplier to provide additional information for Operators.
-Attributes added under `upgradeInfo` are as below - 
+This SUP introduces the following discipline on the part of Application Suppliers while providing a `version` value.
+
+### Additions to [Application Description](https://docs.margo.org/specification/applications/application-description) 
+
+- The `version` MUST follow the [Semantic Versioning 2.0 Format](https://semver.org/spec/v2.0.0.html)
+- The `version` MUST be updated for a new version of the application, this includes the following use-cases :
+  * An Application component version changed or an Application's components were added  / removed.
+  * An Application's configuration changed.
+  * An Application's parameter(s) changed.
+  * The Application `DeploymentProfile` underwent a change 
+- The `minimumUpgradableVersion` MAY be provided in case an upgrade is restricted to a minimum previous version.
+- The process does not distinguish between an upgrade or rollback, as a rollback MUST also introduce a new `version` 
+
+### Change / Additions to [Metadata Attribute](https://docs.margo.org/specification/applications/application-description#metadata-attributes)
 | Attribute | Type | Required? | Description |
 | --- | --- | --- | --- |
-| `previousVersion` | string | Y | Provides the previous version to establish the antecedants |
-| `replaceTargetVersions` | []string | N | Provides the previous versions of the app which need to be mandatorily replaced by this version. Any running versions NOT mentioned here, will not be replaced. If this parameter is NOT provided, then none of the previously running versions of the app will be replaced  |
+| version | string | Y | Follows the [Semantic Versioning 2.0 Format](https://semver.org/spec/v2.0.0.html) |
+| minimumUpgradableVersion | string | N | (Optional) Indicates the minimum version that must already be installed before being able to upgrade to this version. If no value is set, it indicates there are no upgrade restrictions |
+
+
+## Breaking Changes
+
+This SUP enforces discipline in the format of the `version` attribute.
+The other additions to the `metadata` section are optional parameters.
+
+## Alternatives considered
+
+The following additions were considered out of scope for GA1 -
+
+### Alternative version maintenance
+A scheme where an Application Supplier should provide the `previousVersion` along with `version`, without necessarily following Semantic Versioning.
+This would establish the forward linkage of a new version, but may complicate maintenance release numbering.
+
+### Out of scope for GA1
+
+- The introduction of an `upgradeStrategy` as a means for Application Suppliers to provide a hint to the Device Suppliers / Device-Runtime Suppliers on the most suitable way of upgrading an application, as supported by the application's helm or supporting scripts
+- The addition of `upgradeReadiness` to check if the application instance is OK for some down-time
+
+| Attribute | Type | Required? | Description |
+| --- | --- | --- | --- |
 | `upgradeStrategy` | UpgradeStrategy | N | Provides a hint to how a `DeploymentProfile` should action the upgrade. If this parameter is NOT provided, the `DeploymentProfile` will choose the default action supported  |
 | `upgradeReadiness` | UpgradeReadiness | N | Specifies if the WFM Client should with the app, if it is ready for an upgrade before interrupting it as required by the `upgradeStrategy`. If NOT provided, the WFM and WFM Client will interrupt the running app as defined in `upgradeStrategy` |
 
@@ -61,17 +92,6 @@ List of possible `UpgradeStrategies`, Application Supplier must choose a single,
 The `upgradeStrategy` acts as a hint from the Application Supplier to the Operator and the Device Supplier on what should be the style of upgrade.
 However, the Application Supplier MUST ensure the app supports the required automation for the `upgradeStrategy` provided.
 
-
-## Breaking Changes
-
-This SUP does not break existing features and functions.
-The additions to the `metadata` section are optional parameters.
-
-## Alternatives considered (optional)
-
-> List any alternative solutions considered while working on the SUP and the reason for not choosing them. If the SUP owner knows that there are alternative SUPs being worked on, this section can be used to highlight potential advantages this SUP has over the alternatives.
-> 
-> Complete as part of Phase 3: SUP Technical Development
 
 ## Rejection reason
 
