@@ -59,8 +59,8 @@ A mandatory signing **strategy** for a tier does not mean every artifact in that
 | R1–R2: Authenticate the authorized publisher and the selected content across vendors | §§3–5 Signed binding, identity and trust; §9 independent verification                     |
 | R3: Define coverage for packages, Helm/Compose components and container images       | §§2 and 7 Direct and inherited coverage, image and runtime limits                         |
 | R4: Explain how the WFM and device verify and deploy the same artifact               | §§4 and 6 Verification, digest handoff and actor obligations                              |
-| R5: Preserve verifiability after replication to a local registry                     | §§4–5 Discovery, mirror authorization and evidence transfer; §9 mirror tests              |
-| R6: Identify infrastructure and operator responsibilities                            | §5 Signing material, local trust, timestamping and provisioning boundary                  |
+| R5: Preserve artifact identity and verification evidence during replication          | §§4–5 Discovery, mirror authorization and evidence transfer; §9 mirror tests              |
+| R6: Define trust anchors, supporting infrastructure and management responsibilities  | §5 Signing material, local trust, timestamping and provisioning boundary                  |
 | R7–R8: Support disconnected operation and explicit deployment decisions              | §§4–5 Enforcement, reporting and trust freshness; offline lifecycle decisions remain open |
 
 **Scope boundary:** Publisher signing material and trust policy are provisioned over an operator / device-management channel distinct from the Margo Management Interface.
@@ -277,7 +277,8 @@ Publisher inputs are not per-artifact policies the verifier activates automatica
 
 Provision policy and trust through the operator/device-management plane.
 The WFM **MUST NOT** use Desired State or other Margo Management Interface messages to introduce or change the device's artifact-signing trust.
-The party that tells a device what to run cannot thereby tell it what to trust.
+Authority to deploy workloads does not confer authority to manage the device's artifact-signing trust.
+An operator may assign both responsibilities to the same system, but provisioning, updating or withdrawing trust requires separate authorization through the device-management plane.
 
 For an air-gapped deployment, import the target, the detached referrers, and the evidence needed to verify them.
 Provision trust and policy separately.
