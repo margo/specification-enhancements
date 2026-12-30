@@ -44,7 +44,7 @@ Proposed to be out of scope:
 
 ### 1. Scope
 
-This proposal defines conventions and normative rules within the **Deployment Technology Specifications** (Helm, Compose, and WASM):
+This proposal defines conventions and normative rules within the **Deployment Technology Specifications** (Helm and Compose):
 - Optional endpoint-capability properties inside existing `margo.org/deployment/<tech>` Workload Target profile characteristics.
 - Packaging and parameterization requirements for `ApplicationDescription` packages.
 
@@ -129,7 +129,7 @@ parameters:
 
 ### 5. Normative Packaging Guidelines per Deployment Technology
 
-#### 5.1 Docker Compose & Native WASM
+#### 5.1 Docker Compose
 - **No hardcoded host ports:** Packages **MUST NOT** hardcode host-side port mappings (e.g., `"8080:8080"`). Host ports **MUST** be bound via a configurable parameter (or omitted when routing through a host reverse proxy).
 - **No bundled host reverse proxies:** Packages **MUST NOT** deploy a general-purpose reverse proxy listening on privileged host ports (`80`/`443`) that intercepts traffic intended for other workloads.
 - **No static global network names:** Compose files **MUST NOT** declare hardcoded top-level network names that can collide across deployments; networks should rely on project-scoped naming.
